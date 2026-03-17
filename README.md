@@ -1,0 +1,367 @@
+# Agritech RAG System - Complete Solution
+
+A complete local Retrieval-Augmented Generation (RAG) system for agricultural guidance, built with LangChain, ChromaDB, and Ollama.
+
+## 🎯 What This Project Does
+
+Enables farmers in Uttar Pradesh to ask questions about sugarcane cultivation and receive expert guidance powered by:
+- Local PDF documents about farming practices
+- Vector embeddings for semantic search
+- Local LLM (Ollama phi3.5) for answer generation
+- **Zero API costs** - Everything runs locally
+
+## 📦 Project Structure
+
+```
+Agritech/
+├── 📄 Core Scripts
+│   ├── data_ingestion.py       # Load PDFs → Create embeddings → Store in ChromaDB
+│   ├── gpu_api.py              # FastAPI microservice for querying
+│   ├── test_api.py             # Comprehensive testing suite
+│   └── client.py               # Client library for integration
+│
+├── 📚 Documentation
+│   ├── QUICKSTART.md           # Complete setup & run guide
+│   ├── documents/SETUP.md      # Data ingestion details
+│   ├── documents/API_GUIDE.md  # API endpoints & examples
+│   ├── documents/plan.md       # Project planning
+│   └── documents/flow.md       # Data flow architecture
+│
+├── 📁 Data & Configuration
+│   ├── agri_data/              # Your PDF files go here
+│   ├── chroma_db/              # Vector database (auto-created)
+│   ├── requirements.txt        # Python dependencies
+│   ├── .gitignore             # Git configuration
+│   └── sugarenv/              # Virtual environment
+```
+
+## 🚀 Quick Start (5 minutes)
+
+### 1. Install Dependencies
+```bash
+source sugarenv/bin/activate
+pip install -r requirements.txt
+```
+
+### 2. Add PDFs
+```bash
+mkdir agri_data
+# Copy your agricultural PDF files into agri_data/
+```
+
+### 3. Create Vector Database
+```bash
+python data_ingestion.py
+```
+
+### 4. Start Services (in separate terminals)
+
+**Terminal 1 - Ollama:**
+```bash
+ollama serve
+```
+
+**Terminal 2 - API Server:**
+```bash
+source sugarenv/bin/activate
+uvicorn gpu_api:app --host 0.0.0.0 --port 8001
+```
+
+**Terminal 3 - Test:**
+```bash
+source sugarenv/bin/activate
+python test_api.py
+```
+
+## 🔌 API Endpoints
+
+### Health Check
+```bash
+GET /health
+```
+
+### Get System Info
+```bash
+GET /info
+```
+
+### Ask a Question (Main Endpoint)
+```bash
+POST /process-ai
+{"prompt": "How often should I irrigate sugarcane?"}
+```
+
+### Interactive Documentation
+```
+http://localhost:8001/docs
+```
+
+## 📝 Example Usage
+
+### Direct API Call
+```bash
+curl -X POST "http://localhost:8001/process-ai" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "What fertilizer prevents sugarcane yellowing?"}'
+```
+
+### Python Client
+```python
+from client import AgritechRAGClient
+
+client = AgritechRAGClient()
+response = client.query("What is the best planting season?")
+print(response.answer)
+```
+
+### WhatsApp Bot Integration
+```python
+from client import AgritechRAGClient
+
+client = AgritechRAGClient()
+
+def handle_message(farmer_message):
+    response = client.query(farmer_message)
+    return f"🌾 {response.answer}"
+```
+
+## 🏗️ System Architecture
+
+```
+┌─────────────────────────────────────────────┐
+│         Farmer's Question                   │
+│   "How to treat leaf spots?"                │
+└────────────────┬────────────────────────────┘
+                 │
+                 ▼
+┌─────────────────────────────────────────────┐
+│      FastAPI End Point /process-ai          │
+└────────────────┬────────────────────────────┘
+                 │
+                 ▼
+┌─────────────────────────────────────────────┐
+│    ChromaDB Vector Similarity Search        │
+│  (Retrieve top 4 most relevant chunks)      │
+└────────────────┬────────────────────────────┘
+                 │
+                 ▼
+┌─────────────────────────────────────────────┐
+│   LangChain RAG Chain with PromptTemplate   │
+│  (Construct context + question)             │
+└────────────────┬────────────────────────────┘
+                 │
+                 ▼
+┌─────────────────────────────────────────────┐
+│   Ollama phi3.5 LLM Inference               │
+│  (Generate expert agronomist answer)        │
+└────────────────┬────────────────────────────┘
+                 │
+                 ▼
+┌─────────────────────────────────────────────┐
+│  JSON Response with Answer + Sources        │
+│  {"answer": "...", "sources": [...]}        │
+└─────────────────────────────────────────────┘
+```
+
+## 🎯 Components Explained
+
+### 1. Data Ingestion (`data_ingestion.py`)
+- Loads PDFs from `./agri_data/`
+- Splits into 1000-char chunks with 200-char overlap
+- Generates embeddings using `all-MiniLM-L6-v2`
+- Stores in ChromaDB at `./chroma_db`
+
+### 2. API Server (`gpu_api.py`)
+- FastAPI microservice on port 8001
+- Loads ChromaDB and initializes retriever
+- Connects to Ollama phi3.5
+- Processes queries using RAG chain
+- Returns JSON with answer + sources
+
+### 3. Test Suite (`test_api.py`)
+- Health checks
+- Configuration verification
+- Query testing
+- Interactive test mode
+
+### 4. Client Library (`client.py`)
+- Easy-to-use Python client
+- Integration examples (WhatsApp, web, batch processing)
+- Error handling with retry logic
+- Ready for production use
+
+## 📊 Tech Stack
+
+| Component | Purpose |
+|-----------|---------|
+| **LangChain** | RAG framework & LCEL chains |
+| **ChromaDB** | Vector database for embeddings |
+| **Ollama** | Local LLM inference |
+| **FastAPI** | REST API server |
+| **HuggingFace** | Embeddings model (all-MiniLM-L6-v2) |
+| **pypdf** | PDF document loading |
+
+## ⚙️ Configuration
+
+All settings in `gpu_api.py`:
+
+```python
+CHROMA_DB_PATH = "./chroma_db"              # Vector DB location
+COLLECTION_NAME = "sugarcane_guidelines"    # ChromaDB collection
+EMBEDDING_MODEL = "all-MiniLM-L6-v2"        # Local embeddings
+OLLAMA_BASE_URL = "http://127.0.0.1:11434"  # Ollama server URL
+OLLAMA_MODEL = "phi3.5"                     # LLM model name
+RETRIEVER_K = 4                             # Top-K chunks to retrieve
+```
+
+## 🧪 Testing
+
+### Run Full Test Suite
+```bash
+python test_api.py
+```
+
+### Run Specific Example
+```bash
+python client.py 1  # Basic usage
+python client.py 2  # Multiple queries
+python client.py 3  # WhatsApp bot
+python client.py 4  # Batch processing
+python client.py 5  # Error handling
+```
+
+## 📈 Performance
+
+- **Model Load Time**: ~10-30s (first request)
+- **Query Response**: 5-15s (typical)
+- **CPU Memory**: 2-4GB
+- **GPU Memory**: 0-2GB (if using GPU)
+
+## 🔐 Privacy & Cost
+
+✅ **Completely Private**
+- No data leaves your system
+- Everything runs locally
+- No API keys required
+
+✅ **Zero Costs**
+- All models are open-source
+- No subscription fees
+- No per-query charges
+
+## 🐛 Troubleshooting
+
+### API Won't Start
+```bash
+# Check Ollama is running
+curl http://127.0.0.1:11434/api/tags
+
+# Check ChromaDB exists
+ls -la chroma_db/
+
+# Check ports are free
+netstat -tuln | grep 8001
+```
+
+### No PDFs Loaded
+```bash
+# Verify agri_data directory
+ls -la agri_data/
+
+# Move PDFs to agri_data
+mv *.pdf agri_data/
+
+# Re-run ingestion
+python data_ingestion.py
+```
+
+### Slow Responses
+- First query: Normal (model loading)
+- Subsequent: Should be faster
+- Add GPU for acceleration
+
+## 📚 Documentation
+
+Comprehensive guides included:
+
+- **[QUICKSTART.md](QUICKSTART.md)** - Complete setup guide
+- **[documents/SETUP.md](documents/SETUP.md)** - Data ingestion details
+- **[documents/API_GUIDE.md](documents/API_GUIDE.md)** - API documentation
+- **[documents/flow.md](documents/flow.md)** - System architecture
+
+## 🎓 Example Queries
+
+Test with these agricultural questions:
+
+- "What is the best season to plant sugarcane in UP?"
+- "How often should I irrigate sugarcane?"
+- "What fertilizer prevents sugarcane yellowing?"
+- "How to manage sugarcane pests?"
+- "What is the ideal soil pH for sugarcane?"
+- "When is the best harvest time?"
+- "Which varieties suit the UP climate?"
+
+## 🚀 Next Steps
+
+1. ✅ Add PDFs to `agri_data/`
+2. ✅ Run data ingestion
+3. ✅ Start Ollama & API
+4. ✅ Test with `test_api.py`
+5. ✅ Integrate with your app using `client.py`
+6. ✅ Deploy to production
+
+## 📞 Integration Examples
+
+### Web Application
+```python
+from fastapi import FastAPI
+from client import AgritechRAGClient
+
+app = FastAPI()
+rag_client = AgritechRAGClient()
+
+@app.post("/ask")
+async def ask_question(question: str):
+    response = rag_client.query(question)
+    return {"answer": response.answer}
+```
+
+### WhatsApp Bot
+```python
+from client import AgritechRAGClient
+
+client = AgritechRAGClient()
+
+def reply_farmer(message):
+    response = client.query(message)
+    return f"🌾 {response.answer}\n\n_Agritech Bot_"
+```
+
+### Telegram Bot
+```python
+from client import AgritechRAGClient
+
+rag = AgritechRAGClient()
+
+async def handle_message(update, context):
+    response = rag.query(update.message.text)
+    await update.message.reply_text(response.answer)
+```
+
+## 📄 License
+
+This project is part of the Agritech startup initiative.
+
+## 👨‍💻 Support
+
+For issues or questions:
+1. Check the troubleshooting guide
+2. Review API documentation
+3. Check test logs
+4. Review git history for changes
+
+---
+
+**Built with ❤️ for farmers**
+
+*Making agricultural wisdom accessible through AI* 🌾
