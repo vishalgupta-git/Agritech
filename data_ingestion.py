@@ -4,6 +4,7 @@ Loads agricultural PDFs, chunks text, generates embeddings, and stores in Chroma
 """
 
 import os
+import shutil
 from pathlib import Path
 from langchain_community.document_loaders import PyPDFDirectoryLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -53,10 +54,14 @@ def generate_embeddings(model_name: str = "all-MiniLM-L6-v2"):
 def store_in_chromadb(chunks: list, embeddings, db_path: str = "./chroma_db", 
                      collection_name: str = "sugarcane_guidelines"):
     """Store chunks and embeddings in ChromaDB."""
-    
-    # Create ChromaDB directory if it doesn't exist
+
+    # Reset any existing store so re-running ingestion rebuilds cleanly
+    # instead of appending duplicate chunks to the collection.
+    if os.path.exists(db_path):
+        print(f"🧹 Clearing existing vector store at '{db_path}'...")
+        shutil.rmtree(db_path)
     Path(db_path).mkdir(parents=True, exist_ok=True)
-    
+
     print(f"🔄 Storing {len(chunks)} chunks in ChromaDB...")
     
     # Create or load ChromaDB collection

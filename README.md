@@ -139,6 +139,41 @@ def handle_message(farmer_message):
 
 ## 🏗️ System Architecture
 
+```mermaid
+flowchart TB
+    subgraph ING["Ingestion Pipeline · one-time setup"]
+        direction LR
+        PDF[Agricultural PDFs<br/>agri_data/*.pdf] --> LOAD[PyPDF Loader]
+        LOAD --> SPLIT[Text Splitter<br/>1000 / 200 overlap]
+        SPLIT --> EMB[HuggingFace Embeddings<br/>all-MiniLM-L6-v2]
+    end
+
+    EMB -->|store vectors| CHROMA[(ChromaDB<br/>Vector Store)]
+
+    subgraph QRY["Query Pipeline · runtime"]
+        direction LR
+        Q([Farmer's Question]) --> API[FastAPI<br/>/process-ai]
+        API -->|semantic search| CHROMA
+        CHROMA -->|top-k chunks| CHAIN[LangChain LCEL<br/>context + prompt]
+        CHAIN --> LLM[Ollama · phi3.5<br/>local LLM]
+        LLM --> RESP([Answer + Source Chunks])
+    end
+
+    classDef io fill:#2d6a4f,color:#ffffff,stroke:#1b4332,stroke-width:2px;
+    classDef proc fill:#e9f5ee,color:#1b4332,stroke:#52b788,stroke-width:1.5px;
+    classDef store fill:#e76f51,color:#ffffff,stroke:#c1432a,stroke-width:2px;
+    classDef ai fill:#5a4fcf,color:#ffffff,stroke:#3d34a3,stroke-width:2px;
+    class Q,RESP io;
+    class PDF,LOAD,SPLIT,API proc;
+    class EMB,CHAIN,LLM ai;
+    class CHROMA store;
+    style ING fill:#f8fbf9,stroke:#b7e4c7,stroke-width:1px;
+    style QRY fill:#f5f3ff,stroke:#c9c2f5,stroke-width:1px;
+```
+
+<details>
+<summary>Text version of the diagram</summary>
+
 ```
 ┌─────────────────────────────────────────────┐
 │         Farmer's Question                   │
@@ -174,6 +209,8 @@ def handle_message(farmer_message):
 │  {"answer": "...", "sources": [...]}        │
 └─────────────────────────────────────────────┘
 ```
+
+</details>
 
 ## 🎯 Components Explained
 
