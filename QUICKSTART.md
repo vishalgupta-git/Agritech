@@ -29,9 +29,9 @@ This project implements a complete local RAG (Retrieval-Augmented Generation) sy
 
 2. **Python Virtual Environment**
    ```bash
-   # Already exists in ./sugarenv/
-   # Activate it:
-   source sugarenv/bin/activate
+   # Create and activate it:
+   python -m venv venv
+   source venv/bin/activate      # Windows: venv\Scripts\activate
    ```
 
 ---
@@ -41,7 +41,7 @@ This project implements a complete local RAG (Retrieval-Augmented Generation) sy
 ### Step 1: Install Dependencies
 ```bash
 # Ensure virtual environment is activated
-source sugarenv/bin/activate
+source venv/bin/activate
 
 # Install/update requirements
 pip install -r requirements.txt -U
@@ -106,7 +106,7 @@ Listening on 127.0.0.1:11434
 ### Step 5: Start the API Server (in another separate terminal)
 ```bash
 # Terminal 3
-source sugarenv/bin/activate
+source venv/bin/activate
 
 # Option A: Direct with uvicorn
 uvicorn gpu_api:app --host 0.0.0.0 --port 8001 --reload
@@ -141,7 +141,7 @@ INFO:     Uvicorn running on http://0.0.0.0:8001
 ### Step 6: Test the API (in a fourth terminal)
 ```bash
 # Terminal 4
-source sugarenv/bin/activate
+source venv/bin/activate
 
 # Option A: Interactive test suite (recommended)
 python test_api.py
@@ -164,7 +164,7 @@ For easy management, you can set up multiple terminals:
 ```
 ┌─────────────────────────────────────────────────────────┐
 │ Terminal 1: Main workspace                              │
-│ $ source sugarenv/bin/activate                          │
+│ $ source venv/bin/activate                          │
 │ $ ./Agritech                                            │
 └─────────────────────────────────────────────────────────┘
 
@@ -176,14 +176,14 @@ For easy management, you can set up multiple terminals:
 
 ┌─────────────────────────────────────────────────────────┐
 │ Terminal 3: FastAPI Server                              │
-│ $ source sugarenv/bin/activate                          │
+│ $ source venv/bin/activate                          │
 │ $ uvicorn gpu_api:app --host 0.0.0.0 --port 8001       │
 │ ✅ Running on http://0.0.0.0:8001                      │
 └─────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────────────────┐
 │ Terminal 4: Testing & Development                       │
-│ $ source sugarenv/bin/activate                          │
+│ $ source venv/bin/activate                          │
 │ $ python test_api.py                                    │
 └─────────────────────────────────────────────────────────┘
 ```
@@ -233,7 +233,7 @@ Agritech/
 │   ├── API_GUIDE.md          # API documentation
 │   ├── plan.md               # Project plan
 │   └── flow.md               # Data flow diagram
-└── sugarenv/                 # Virtual environment
+└── venv/                    # Virtual environment (create your own)
 ```
 
 ---

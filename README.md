@@ -2,6 +2,10 @@
 
 A complete local Retrieval-Augmented Generation (RAG) system for agricultural guidance, built with LangChain, ChromaDB, and Ollama.
 
+> Fully self-hosted, source-grounded, **zero API cost** — built to give farmers accurate answers from real agricultural documents instead of generic LLM output.
+
+**Tech:** Python · LangChain (LCEL) · ChromaDB · Ollama (phi3.5) · FastAPI · HuggingFace embeddings · pypdf
+
 ## 🎯 What This Project Does
 
 Enables farmers in Uttar Pradesh to ask questions about sugarcane cultivation and receive expert guidance powered by:
@@ -31,30 +35,38 @@ Agritech/
 │   ├── agri_data/              # Your PDF files go here
 │   ├── chroma_db/              # Vector database (auto-created)
 │   ├── requirements.txt        # Python dependencies
+│   ├── .env.example            # Environment variable template
 │   ├── .gitignore             # Git configuration
-│   └── sugarenv/              # Virtual environment
+│   └── venv/                  # Virtual environment (create your own)
 ```
 
 ## 🚀 Quick Start (5 minutes)
 
 ### 1. Install Dependencies
 ```bash
-source sugarenv/bin/activate
+python -m venv venv
+source venv/bin/activate      # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### 2. Add PDFs
+### 2. Configure environment variables
 ```bash
-mkdir agri_data
+cp .env.example .env
+# Open .env and fill in your own values (e.g. your HuggingFace token)
+```
+
+### 3. Add PDFs
+```bash
+mkdir -p agri_data
 # Copy your agricultural PDF files into agri_data/
 ```
 
-### 3. Create Vector Database
+### 4. Create Vector Database
 ```bash
 python data_ingestion.py
 ```
 
-### 4. Start Services (in separate terminals)
+### 5. Start Services (in separate terminals)
 
 **Terminal 1 - Ollama:**
 ```bash
@@ -63,13 +75,13 @@ ollama serve
 
 **Terminal 2 - API Server:**
 ```bash
-source sugarenv/bin/activate
+source venv/bin/activate
 uvicorn gpu_api:app --host 0.0.0.0 --port 8001
 ```
 
 **Terminal 3 - Test:**
 ```bash
-source sugarenv/bin/activate
+source venv/bin/activate
 python test_api.py
 ```
 
@@ -350,15 +362,12 @@ async def handle_message(update, context):
 
 ## 📄 License
 
-This project is part of the Agritech startup initiative.
+Released under the [MIT License](LICENSE).
 
-## 👨‍💻 Support
+## 👨‍💻 Author
 
-For issues or questions:
-1. Check the troubleshooting guide
-2. Review API documentation
-3. Check test logs
-4. Review git history for changes
+**Vishal Gupta** — AI/ML Engineer
+GitHub: [@vishalgupta-git](https://github.com/vishalgupta-git)
 
 ---
 
