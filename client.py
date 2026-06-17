@@ -23,12 +23,12 @@ class RAGResponse:
 class AgritechRAGClient:
     """Client for querying the Agritech RAG microservice"""
 
-    def __init__(self, base_url: str = "http://localhost:8000", timeout: int = 120):
+    def __init__(self, base_url: str = "http://localhost:8001", timeout: int = 120):
         """
         Initialize the RAG client
 
         Args:
-            base_url: Base URL of the RAG API (default: http://localhost:8000)
+            base_url: Base URL of the RAG API (default: http://localhost:8001)
             timeout: Request timeout in seconds (default: 120)
         """
         self.base_url = base_url.rstrip('/')
