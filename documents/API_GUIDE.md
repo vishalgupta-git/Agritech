@@ -140,8 +140,16 @@ for source in data.get("sources", []):
 {
   "answer": "Based on sugarcane cultivation best practices, the monsoon season requires careful irrigation management. During heavy rainfall, reduce irrigation frequency to prevent waterlogging. Maintain soil moisture at 70-80% of field capacity. In light monsoon years, irrigate every 10-15 days. After monsoon, increase irrigation to every 5-7 days. Monitor soil conditions regularly.",
   "sources": [
-    "{\"chunk_id\": 1, \"content\": \"Irrigation management during monsoon season...\", \"metadata\": {\"source\": \"sugarcane_guide_2024.pdf\", \"page\": 12}}",
-    "{\"chunk_id\": 2, \"content\": \"Field capacity and moisture retention...\", \"metadata\": {\"source\": \"irrigation_practices.pdf\", \"page\": 8}}"
+    {
+      "chunk_id": 1,
+      "content": "Irrigation management during monsoon season...",
+      "metadata": {"source": "sugarcane_guide_2024.pdf", "page": 12}
+    },
+    {
+      "chunk_id": 2,
+      "content": "Field capacity and moisture retention...",
+      "metadata": {"source": "irrigation_practices.pdf", "page": 8}
+    }
   ],
   "success": true
 }
@@ -190,14 +198,16 @@ The system uses a custom prompt that:
 - Ensures practical, actionable advice
 
 ### Configuration
-All settings can be modified at the top of `gpu_api.py`:
-```python
-CHROMA_DB_PATH = "./chroma_db"           # Path to vector database
-COLLECTION_NAME = "sugarcane_guidelines"  # ChromaDB collection name
-EMBEDDING_MODEL = "all-MiniLM-L6-v2"     # Same model used for ingestion
-OLLAMA_BASE_URL = "http://127.0.0.1:11434"  # Ollama server URL
-OLLAMA_MODEL = "phi3.5"                  # Model to use
-RETRIEVER_K = 4                          # Number of chunks to retrieve
+All settings live in `config.py` and can be overridden via environment
+variables or a `.env` file (see `.env.example`):
+```bash
+CHROMA_DB_PATH="./chroma_db"                  # Path to vector database
+CHROMA_COLLECTION_NAME="sugarcane_guidelines" # ChromaDB collection name
+EMBEDDING_MODEL="all-MiniLM-L6-v2"            # Same model used for ingestion
+OLLAMA_BASE_URL="http://127.0.0.1:11434"      # Ollama server URL
+OLLAMA_MODEL="phi3.5"                         # Model to use
+RETRIEVER_K=4                                 # Number of chunks to retrieve
+ALLOWED_ORIGINS=""                            # Comma-separated CORS origins
 ```
 
 ---

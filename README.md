@@ -19,6 +19,7 @@ Enables farmers in Uttar Pradesh to ask questions about sugarcane cultivation an
 ```
 Agritech/
 ├── 📄 Core Scripts
+│   ├── config.py               # Shared configuration (env-overridable)
 │   ├── data_ingestion.py       # Load PDFs → Create embeddings → Store in ChromaDB
 │   ├── gpu_api.py              # FastAPI microservice for querying
 │   ├── test_api.py             # Comprehensive testing suite
@@ -252,16 +253,23 @@ flowchart TB
 
 ## ⚙️ Configuration
 
-All settings in `gpu_api.py`:
+All settings live in `config.py` and can be overridden via environment
+variables or a `.env` file (see `.env.example` for the full list):
 
-```python
-CHROMA_DB_PATH = "./chroma_db"              # Vector DB location
-COLLECTION_NAME = "sugarcane_guidelines"    # ChromaDB collection
-EMBEDDING_MODEL = "all-MiniLM-L6-v2"        # Local embeddings
-OLLAMA_BASE_URL = "http://127.0.0.1:11434"  # Ollama server URL
-OLLAMA_MODEL = "phi3.5"                     # LLM model name
-RETRIEVER_K = 4                             # Top-K chunks to retrieve
+```bash
+CHROMA_DB_PATH="./chroma_db"                 # Vector DB location
+CHROMA_COLLECTION_NAME="sugarcane_guidelines" # ChromaDB collection
+EMBEDDING_MODEL="all-MiniLM-L6-v2"           # Local embeddings
+OLLAMA_BASE_URL="http://127.0.0.1:11434"     # Ollama server URL
+OLLAMA_MODEL="phi3.5"                        # LLM model name
+RETRIEVER_K=4                                # Top-K chunks to retrieve
+ALLOWED_ORIGINS=""                           # Comma-separated CORS origins
 ```
+
+> 💡 Multilingual queries (Hindi/Hinglish) retrieve poorly with the default
+> English-only embedding model. To support them, set
+> `EMBEDDING_MODEL="paraphrase-multilingual-MiniLM-L12-v2"` and re-run
+> `python data_ingestion.py` (ingestion and querying must use the same model).
 
 ## 🧪 Testing
 

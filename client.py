@@ -4,6 +4,7 @@ Example integration client for using the RAG microservice
 """
 
 import requests
+import time
 from typing import Optional, Dict, List, Any
 import json
 from dataclasses import dataclass, field
@@ -83,12 +84,17 @@ class AgritechRAGClient:
             if response.status_code == 200:
                 data = response.json()
 
+                # Sources are structured objects; tolerate the legacy
+                # JSON-string format from older server versions.
                 sources = []
-                for source_str in data.get("sources", []):
-                    try:
-                        sources.append(json.loads(source_str))
-                    except (json.JSONDecodeError, TypeError):
-                        sources.append({"content": source_str})
+                for source in data.get("sources", []):
+                    if isinstance(source, dict):
+                        sources.append(source)
+                    else:
+                        try:
+                            sources.append(json.loads(source))
+                        except (json.JSONDecodeError, TypeError):
+                            sources.append({"content": str(source)})
 
                 return RAGResponse(
                     answer=data.get("answer", ""),
@@ -105,7 +111,7 @@ class AgritechRAGClient:
 
     def query_with_retry(self, prompt: str, max_retries: int = 3) -> Optional[RAGResponse]:
         """
-        Query with automatic retry on failure
+        Query with automatic retry and exponential backoff on transient failures
 
         Args:
             prompt: The user's question
@@ -113,14 +119,21 @@ class AgritechRAGClient:
 
         Returns:
             RAGResponse if successful, None otherwise
+
+        Raises:
+            ValueError: If prompt is empty (never retried — it cannot succeed)
         """
         for attempt in range(max_retries):
             try:
                 return self.query(prompt)
+            except ValueError:
+                raise
             except Exception as e:
                 print(f"Attempt {attempt + 1} failed: {str(e)}")
                 if attempt < max_retries - 1:
-                    print("Retrying...")
+                    delay = 2 ** attempt
+                    print(f"Retrying in {delay}s...")
+                    time.sleep(delay)
                 else:
                     print(f"Failed after {max_retries} attempts")
         return None

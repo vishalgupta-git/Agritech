@@ -222,6 +222,7 @@ Visit: **http://localhost:8001/docs**
 ## 📁 Project Structure
 ```
 Agritech/
+├── config.py                  # Shared configuration (env-overridable)
 ├── data_ingestion.py          # Document loading & chunking
 ├── gpu_api.py                 # FastAPI microservice
 ├── test_api.py                # Test suite
@@ -240,15 +241,16 @@ Agritech/
 
 ## 🔧 Configuration
 
-All configuration is at the top of `gpu_api.py`:
+All configuration lives in `config.py` and can be overridden with environment
+variables (or a `.env` file — see `.env.example`):
 
-```python
-CHROMA_DB_PATH = "./chroma_db"
-COLLECTION_NAME = "sugarcane_guidelines"
-EMBEDDING_MODEL = "all-MiniLM-L6-v2"
-OLLAMA_BASE_URL = "http://127.0.0.1:11434"
-OLLAMA_MODEL = "phi3.5"
-RETRIEVER_K = 4
+```bash
+CHROMA_DB_PATH="./chroma_db"
+CHROMA_COLLECTION_NAME="sugarcane_guidelines"
+EMBEDDING_MODEL="all-MiniLM-L6-v2"
+OLLAMA_BASE_URL="http://127.0.0.1:11434"
+OLLAMA_MODEL="phi3.5"
+RETRIEVER_K=4
 ```
 
 ---
@@ -278,8 +280,9 @@ uvicorn gpu_api:app --port 8002
 
 ### ❌ "Memory error during ingestion"
 ```bash
-# Reduce chunk size in gpu_api.py
-RETRIEVER_K = 2  # Fetch fewer chunks
+# Reduce chunk size / retrieval depth via environment variables
+CHUNK_SIZE=500 python data_ingestion.py
+RETRIEVER_K=2 uvicorn gpu_api:app --port 8001
 ```
 
 ### ❌ Slow responses

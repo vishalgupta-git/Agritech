@@ -6,44 +6,48 @@ Loads agricultural PDFs, chunks text, generates embeddings, and stores in Chroma
 import os
 import shutil
 from pathlib import Path
+
+from langchain_chroma import Chroma
 from langchain_community.document_loaders import PyPDFDirectoryLoader
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_huggingface import HuggingFaceEmbeddings
-from langchain_community.vectorstores import Chroma
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+import config
 
 
-def load_documents(data_dir: str = "./agri_data") -> list:
+def load_documents(data_dir: str = config.DATA_DIR) -> list:
     """Load all PDF documents from the specified directory."""
     if not os.path.exists(data_dir):
         print(f"❌ Error: Directory '{data_dir}' not found.")
         print(f"Please create the directory and add PDF files to it.")
         return []
-    
+
     loader = PyPDFDirectoryLoader(data_dir)
     documents = loader.load()
-    
+
     if not documents:
         print(f"⚠️  No PDF files found in '{data_dir}'.")
         return []
-    
+
     print(f"✅ Loaded {len(documents)} PDF documents from '{data_dir}'")
     return documents
 
 
-def chunk_documents(documents: list, chunk_size: int = 1000, chunk_overlap: int = 200) -> list:
+def chunk_documents(documents: list, chunk_size: int = config.CHUNK_SIZE,
+                    chunk_overlap: int = config.CHUNK_OVERLAP) -> list:
     """Split documents into chunks using RecursiveCharacterTextSplitter."""
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,
         separators=["\n\n", "\n", " ", ""]
     )
-    
+
     chunks = splitter.split_documents(documents)
     print(f"✅ Created {len(chunks)} text chunks (size={chunk_size}, overlap={chunk_overlap})")
     return chunks
 
 
-def generate_embeddings(model_name: str = "all-MiniLM-L6-v2"):
+def generate_embeddings(model_name: str = config.EMBEDDING_MODEL):
     """Initialize the HuggingFace embedding model."""
     print(f"🔄 Loading embedding model: {model_name}...")
     embeddings = HuggingFaceEmbeddings(model_name=model_name)
@@ -51,34 +55,32 @@ def generate_embeddings(model_name: str = "all-MiniLM-L6-v2"):
     return embeddings
 
 
-def store_in_chromadb(chunks: list, embeddings, db_path: str = "./chroma_db", 
-                     collection_name: str = "sugarcane_guidelines"):
+def store_in_chromadb(chunks: list, embeddings, db_path: str = config.CHROMA_DB_PATH,
+                      collection_name: str = config.COLLECTION_NAME):
     """Store chunks and embeddings in ChromaDB."""
 
     # Reset any existing store so re-running ingestion rebuilds cleanly
     # instead of appending duplicate chunks to the collection.
+    # NOTE: stop the API server before re-ingesting — it holds this DB open.
     if os.path.exists(db_path):
         print(f"🧹 Clearing existing vector store at '{db_path}'...")
         shutil.rmtree(db_path)
     Path(db_path).mkdir(parents=True, exist_ok=True)
 
     print(f"🔄 Storing {len(chunks)} chunks in ChromaDB...")
-    
-    # Create or load ChromaDB collection
+
+    # Chroma persists automatically when persist_directory is set.
     vector_store = Chroma.from_documents(
         documents=chunks,
         embedding=embeddings,
         collection_name=collection_name,
         persist_directory=db_path
     )
-    
-    # Persist to disk
-    vector_store.persist()
-    
+
     print(f"✅ Successfully stored {len(chunks)} chunks in ChromaDB")
     print(f"📁 Database persisted at: {os.path.abspath(db_path)}")
     print(f"📚 Collection name: {collection_name}")
-    
+
     return vector_store
 
 
@@ -87,22 +89,22 @@ def main():
     print("\n" + "="*60)
     print("🌾 AGRITECH LOCAL RAG DATA INGESTION PIPELINE")
     print("="*60 + "\n")
-    
+
     # Step 1: Load documents
-    documents = load_documents("./agri_data")
+    documents = load_documents()
     if not documents:
         print("\n❌ Pipeline aborted: No documents to process.")
         return
-    
+
     # Step 2: Chunk documents
-    chunks = chunk_documents(documents, chunk_size=1000, chunk_overlap=200)
-    
+    chunks = chunk_documents(documents)
+
     # Step 3: Generate embeddings
-    embeddings = generate_embeddings("all-MiniLM-L6-v2")
-    
+    embeddings = generate_embeddings()
+
     # Step 4: Store in ChromaDB
-    vector_store = store_in_chromadb(chunks, embeddings, "./chroma_db", "sugarcane_guidelines")
-    
+    vector_store = store_in_chromadb(chunks, embeddings)
+
     print("\n" + "="*60)
     print("✨ DATA INGESTION COMPLETED SUCCESSFULLY")
     print("="*60)
@@ -110,8 +112,8 @@ def main():
     print(f"   • Documents loaded: {len(documents)}")
     print(f"   • Text chunks created: {len(chunks)}")
     print(f"   • Embeddings generated: {len(chunks)}")
-    print(f"   • Vector database: ./chroma_db")
-    print(f"   • Collection: sugarcane_guidelines")
+    print(f"   • Vector database: {config.CHROMA_DB_PATH}")
+    print(f"   • Collection: {config.COLLECTION_NAME}")
     print("\n✅ Your RAG pipeline is ready for querying!\n")
 
 

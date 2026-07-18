@@ -66,10 +66,7 @@ dmypy.json
 Thumbs.db
 
 # Project specific
-*.csv
-*.json
-*.pkl
-*.pickle
+batch_results.json
 outputs/
 temp/
 tmp/

@@ -3,106 +3,68 @@ Local RAG Microservice for Agritech
 FastAPI application that processes farmer queries using ChromaDB + Ollama
 """
 
+import logging
+from contextlib import asynccontextmanager
+from typing import Any, Dict, List
+
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
-from langchain_huggingface import HuggingFaceEmbeddings
+from fastapi.middleware.cors import CORSMiddleware
 from langchain_chroma import Chroma
-from langchain_ollama import OllamaLLM
-from langchain_core.prompts import PromptTemplate
 from langchain_core.output_parsers import StrOutputParser
-from langchain_core.runnables import RunnablePassthrough
-import os
-from typing import Optional, List
-import json
-from dotenv import load_dotenv
+from langchain_core.prompts import PromptTemplate
+from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_ollama import OllamaLLM
+from pydantic import BaseModel, Field
 
-load_dotenv()
+import config
 
+logger = logging.getLogger("agritech")
+
+
+# ============================================================================
 # Pydantic models for request/response
+# ============================================================================
+
 class QueryRequest(BaseModel):
     """Input payload for the query endpoint"""
-    prompt: str
+    prompt: str = Field(
+        ...,
+        min_length=1,
+        max_length=config.MAX_PROMPT_LENGTH,
+        description="The farmer's question",
+    )
+
+
+class SourceChunk(BaseModel):
+    """A retrieved knowledge-base chunk that grounded the answer"""
+    chunk_id: int
+    content: str
+    metadata: Dict[str, Any] = Field(default_factory=dict)
 
 
 class QueryResponse(BaseModel):
     """Output payload from the query endpoint"""
     answer: str
-    sources: Optional[List[str]] = None
+    sources: List[SourceChunk] = Field(default_factory=list)
     success: bool = True
 
 
-# Initialize FastAPI app
-app = FastAPI(
-    title="Agritech RAG Microservice",
-    description="Local RAG system for sugarcane farming guidance in Uttar Pradesh",
-    version="1.0.0"
-)
-
-
 # ============================================================================
-# CONFIGURATION
-# ============================================================================
-
-CHROMA_DB_PATH = "./chroma_db"
-COLLECTION_NAME = "sugarcane_guidelines"
-EMBEDDING_MODEL = "all-MiniLM-L6-v2"
-OLLAMA_BASE_URL = "http://127.0.0.1:11434"
-OLLAMA_MODEL = "phi3.5"
-RETRIEVER_K = 4
-
-
-# ============================================================================
-# GLOBAL COMPONENTS (Lazy loaded)
+# GLOBAL COMPONENTS (initialized at startup)
 # ============================================================================
 
 embeddings = None
 vector_store = None
 retriever = None
 llm = None
-chain = None
+answer_chain = None
 
 
-def initialize_components():
-    """Initialize all RAG components on startup."""
-    global embeddings, vector_store, retriever, llm, chain
+PROMPT_TEMPLATE = PromptTemplate(
+    input_variables=["context", "question"],
+    template="""You are an expert agronomist specializing in sugarcane cultivation in Uttar Pradesh.
 
-    try:
-        print("🔄 Initializing RAG components...")
-
-        # Initialize embeddings
-        print(f"   📦 Loading embedding model: {EMBEDDING_MODEL}")
-        embeddings = HuggingFaceEmbeddings(model_name=EMBEDDING_MODEL)
-
-        # Load ChromaDB
-        print(f"   📁 Connecting to ChromaDB at {CHROMA_DB_PATH}")
-        if not os.path.exists(CHROMA_DB_PATH):
-            raise FileNotFoundError(f"ChromaDB directory not found at {CHROMA_DB_PATH}")
-
-        vector_store = Chroma(
-            collection_name=COLLECTION_NAME,
-            embedding_function=embeddings,
-            persist_directory=CHROMA_DB_PATH
-        )
-
-        # Initialize retriever
-        print(f"   🔍 Setting up retriever (k={RETRIEVER_K})")
-        retriever = vector_store.as_retriever(search_kwargs={"k": RETRIEVER_K})
-
-        # Initialize Ollama LLM
-        print(f"   🤖 Connecting to Ollama at {OLLAMA_BASE_URL}")
-        print(f"   📢 Using model: {OLLAMA_MODEL}")
-        llm = OllamaLLM(
-            base_url=OLLAMA_BASE_URL,
-            model=OLLAMA_MODEL,
-        )
-
-        # Create prompt template
-        print("   📝 Creating prompt template")
-        prompt_template = PromptTemplate(
-            input_variables=["context", "question"],
-            template="""You are an expert agronomist specializing in sugarcane cultivation in Uttar Pradesh.
-
-Your task is to answer the farmer's question based ONLY on the provided context below. 
+Your task is to answer the farmer's question based ONLY on the provided context below.
 
 IMPORTANT INSTRUCTIONS:
 - Answer ONLY using information from the provided context
@@ -117,43 +79,78 @@ CONTEXT:
 FARMER'S QUESTION:
 {question}
 
-ANSWER:"""
+ANSWER:""",
+)
+
+
+def format_docs(docs) -> str:
+    return "\n\n".join(doc.page_content for doc in docs)
+
+
+def initialize_components():
+    """Initialize all RAG components on startup."""
+    global embeddings, vector_store, retriever, llm, answer_chain
+
+    logger.info("Initializing RAG components...")
+
+    logger.info("Loading embedding model: %s", config.EMBEDDING_MODEL)
+    embeddings = HuggingFaceEmbeddings(model_name=config.EMBEDDING_MODEL)
+
+    logger.info("Connecting to ChromaDB at %s", config.CHROMA_DB_PATH)
+    vector_store = Chroma(
+        collection_name=config.COLLECTION_NAME,
+        embedding_function=embeddings,
+        persist_directory=config.CHROMA_DB_PATH,
+    )
+
+    # Fail loudly if the collection is empty — otherwise every query would
+    # get an unhelpful "I don't have information" answer.
+    chunk_count = vector_store._collection.count()
+    if chunk_count == 0:
+        raise RuntimeError(
+            f"ChromaDB collection '{config.COLLECTION_NAME}' at "
+            f"{config.CHROMA_DB_PATH} is empty. Run data_ingestion.py first."
         )
+    logger.info("Collection '%s' loaded (%d chunks)", config.COLLECTION_NAME, chunk_count)
 
-        # Build LCEL chain
-        print("   ⛓️  Building RAG chain")
+    logger.info("Setting up retriever (k=%d)", config.RETRIEVER_K)
+    retriever = vector_store.as_retriever(search_kwargs={"k": config.RETRIEVER_K})
 
-        def format_docs(docs):
-            return "\n\n".join(doc.page_content for doc in docs)
+    logger.info("Connecting to Ollama at %s (model: %s)", config.OLLAMA_BASE_URL, config.OLLAMA_MODEL)
+    llm = OllamaLLM(
+        base_url=config.OLLAMA_BASE_URL,
+        model=config.OLLAMA_MODEL,
+    )
 
-        chain = (
-            {
-                "context": retriever | format_docs,
-                "question": RunnablePassthrough()
-            }
-            | prompt_template
-            | llm
-            | StrOutputParser()
-        )
+    # The chain takes pre-retrieved context so retrieval happens exactly once
+    # per query and the reported sources match what the LLM actually saw.
+    answer_chain = PROMPT_TEMPLATE | llm | StrOutputParser()
 
-        print("✅ All components initialized successfully!\n")
-
-    except FileNotFoundError as e:
-        print(f"❌ Initialization error: {e}")
-        raise
-    except Exception as e:
-        print(f"❌ Unexpected error during initialization: {e}")
-        raise
+    logger.info("All components initialized successfully")
 
 
-# ============================================================================
-# STARTUP EVENT
-# ============================================================================
-
-@app.on_event("startup")
-async def startup_event():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     """Initialize components on application startup."""
     initialize_components()
+    yield
+
+
+# Initialize FastAPI app
+app = FastAPI(
+    title="Agritech RAG Microservice",
+    description="Local RAG system for sugarcane farming guidance in Uttar Pradesh",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+if config.ALLOWED_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=config.ALLOWED_ORIGINS,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 
 # ============================================================================
@@ -169,8 +166,8 @@ async def health_check():
         "components": {
             "chromadb": vector_store is not None,
             "ollama": llm is not None,
-            "chain": chain is not None
-        }
+            "chain": answer_chain is not None,
+        },
     }
 
 
@@ -179,9 +176,12 @@ async def health_check():
 # ============================================================================
 
 @app.post("/process-ai", response_model=QueryResponse)
-async def process_query(request: QueryRequest) -> QueryResponse:
+def process_query(request: QueryRequest) -> QueryResponse:
     """
     Process a farmer's question using the RAG pipeline.
+
+    Defined as a sync endpoint so FastAPI runs it in a worker thread —
+    the blocking LLM call must not stall the event loop.
 
     Args:
         request: QueryRequest with 'prompt' field containing the question
@@ -190,48 +190,40 @@ async def process_query(request: QueryRequest) -> QueryResponse:
         QueryResponse with 'answer' and 'sources'
     """
 
-    if not request.prompt or not request.prompt.strip():
+    prompt = request.prompt.strip()
+    if not prompt:
         raise HTTPException(status_code=400, detail="Prompt cannot be empty")
 
     try:
-        print(f"\n{'='*70}")
-        print(f"🌾 Processing Query")
-        print(f"{'='*70}")
-        print(f"Question: {request.prompt}\n")
+        logger.info("Processing query: %s", prompt)
 
-        # Retrieve source documents separately for metadata
-        source_documents = retriever.invoke(request.prompt)
-
-        # Run the LCEL chain
-        answer = chain.invoke(request.prompt)
-
-        # Format sources for output
-        sources = []
-        for i, doc in enumerate(source_documents, 1):
-            source_text = doc.page_content[:200] + "..." if len(doc.page_content) > 200 else doc.page_content
-            metadata = doc.metadata if hasattr(doc, "metadata") else {}
-            sources.append({
-                "chunk_id": i,
-                "content": source_text,
-                "metadata": metadata
-            })
-
-        print(f"\n{'='*70}")
-        print(f"✅ Answer Generated")
-        print(f"Sources: {len(sources)} chunks retrieved")
-        print(f"{'='*70}\n")
-
-        return QueryResponse(
-            answer=answer,
-            sources=[json.dumps(s, ensure_ascii=False) for s in sources],
-            success=True
+        # Retrieve once; the same chunks feed the prompt and the response.
+        source_documents = retriever.invoke(prompt)
+        answer = answer_chain.invoke(
+            {"context": format_docs(source_documents), "question": prompt}
         )
 
+        sources = [
+            SourceChunk(
+                chunk_id=i,
+                content=(
+                    doc.page_content[:200] + "..."
+                    if len(doc.page_content) > 200
+                    else doc.page_content
+                ),
+                metadata=doc.metadata or {},
+            )
+            for i, doc in enumerate(source_documents, 1)
+        ]
+
+        logger.info("Answer generated (%d source chunks)", len(sources))
+        return QueryResponse(answer=answer, sources=sources, success=True)
+
     except Exception as e:
-        print(f"\n❌ Error processing query: {str(e)}")
+        logger.exception("Error processing query")
         raise HTTPException(
             status_code=500,
-            detail=f"Error processing query: {str(e)}"
+            detail=f"Error processing query: {str(e)}",
         )
 
 
@@ -246,18 +238,18 @@ async def get_info():
         "service": "Agritech RAG Microservice",
         "version": "1.0.0",
         "configuration": {
-            "chroma_db_path": CHROMA_DB_PATH,
-            "collection_name": COLLECTION_NAME,
-            "embedding_model": EMBEDDING_MODEL,
-            "ollama_base_url": OLLAMA_BASE_URL,
-            "ollama_model": OLLAMA_MODEL,
-            "retriever_k": RETRIEVER_K
+            "chroma_db_path": config.CHROMA_DB_PATH,
+            "collection_name": config.COLLECTION_NAME,
+            "embedding_model": config.EMBEDDING_MODEL,
+            "ollama_base_url": config.OLLAMA_BASE_URL,
+            "ollama_model": config.OLLAMA_MODEL,
+            "retriever_k": config.RETRIEVER_K,
         },
         "endpoints": {
             "health": "/health",
             "info": "/info",
-            "process_query": "/process-ai"
-        }
+            "process_query": "/process-ai",
+        },
     }
 
 
@@ -268,16 +260,16 @@ async def get_info():
 if __name__ == "__main__":
     import uvicorn
 
-    print("\n" + "="*70)
+    print("\n" + "=" * 70)
     print("🌾 AGRITECH RAG MICROSERVICE")
-    print("="*70)
-    print("\n📚 Documentation: http://0.0.0.0:8001/docs")
-    print("🔌 Base URL: http://0.0.0.0:8001")
+    print("=" * 70)
+    print(f"\n📚 Documentation: http://{config.API_HOST}:{config.API_PORT}/docs")
+    print(f"🔌 Base URL: http://{config.API_HOST}:{config.API_PORT}")
     print("📖 Query endpoint: POST /process-ai\n")
 
     uvicorn.run(
         app,
-        host="0.0.0.0",
-        port=8001,
-        log_level="info"
+        host=config.API_HOST,
+        port=config.API_PORT,
+        log_level="info",
     )

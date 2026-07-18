@@ -135,15 +135,17 @@ def test_query(prompt: str) -> bool:
                 colored_print(f"📚 SOURCES ({len(sources)} chunks retrieved):", "white")
                 print("-"*70)
                 for i, source in enumerate(sources, 1):
-                    try:
-                        source_data = json.loads(source)
-                        print(f"\n[Chunk {source_data.get('chunk_id', i)}]")
-                        print(f"Content: {source_data.get('content', 'N/A')}")
-                        if source_data.get('metadata'):
-                            print(f"Metadata: {source_data['metadata']}")
-                    except:
-                        print(f"\n[Chunk {i}]")
-                        print(source[:200] + "..." if len(source) > 200 else source)
+                    # Sources are structured objects; tolerate the legacy
+                    # JSON-string format from older server versions.
+                    if not isinstance(source, dict):
+                        try:
+                            source = json.loads(source)
+                        except (json.JSONDecodeError, TypeError):
+                            source = {"content": str(source)}
+                    print(f"\n[Chunk {source.get('chunk_id', i)}]")
+                    print(f"Content: {source.get('content', 'N/A')}")
+                    if source.get('metadata'):
+                        print(f"Metadata: {source['metadata']}")
             
             return True
         
