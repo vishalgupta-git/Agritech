@@ -26,11 +26,12 @@ LLM_NUM_CTX = int(os.getenv("LLM_NUM_CTX", "8192"))
 LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "400"))
 LLM_TIMEOUT = float(os.getenv("LLM_TIMEOUT", "60"))
 
-# Retrieval: fetch RERANK_FETCH_K candidates, re-rank them, keep RETRIEVER_K.
+# Retrieval: fetch RERANK_FETCH_K chunks, re-rank them, keep the best chunk from
+# each of the top RETRIEVER_K pages.
 # Set RERANKER_MODEL to an empty string to disable re-ranking.
 RETRIEVER_K = int(os.getenv("RETRIEVER_K", "4"))
 RERANKER_MODEL = os.getenv("RERANKER_MODEL", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1")
-RERANK_FETCH_K = int(os.getenv("RERANK_FETCH_K", "20"))
+RERANK_FETCH_K = int(os.getenv("RERANK_FETCH_K", "40"))
 
 # Ingestion
 DATA_DIR = os.getenv("DATA_DIR", "./agri_data")

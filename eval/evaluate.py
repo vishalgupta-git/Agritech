@@ -1,7 +1,8 @@
 """
-Retrieval evaluation: recall@k and MRR@k on eval/questions.json.
+Retrieval evaluation: recall@k and MRR@k.
 
-Each question (English and Hindi) is mapped to the PDF page(s) that answer it.
+Each question is mapped to the PDF page(s) that answer it. questions.json (English
+and Hindi) was used to choose the setup; questions_heldout.json (English) was not.
 recall@k is the share of questions with at least one of those pages in the top k.
 Every configuration gets its own in-memory index; ./chroma_db is not touched.
 
@@ -63,6 +64,7 @@ def evaluate(retriever, questions, lang):
 
 def main():
     questions = json.loads((ROOT / "eval" / "questions.json").read_text(encoding="utf-8"))
+    heldout = json.loads((ROOT / "eval" / "questions_heldout.json").read_text(encoding="utf-8"))
     pages = PyPDFDirectoryLoader(str(ROOT / "agri_data")).load()
     chunk_sets = {
         True: chunk_documents(clean_pages(pages)),
@@ -81,21 +83,22 @@ def main():
                                   fetch_k=config.RERANK_FETCH_K)
             name = label + (" + re-ranking" if reranker else "")
             scores = []
-            for lang in ("en", "hi"):
-                recall, mrr, missed = evaluate(retriever, questions, lang)
+            for group, qs, lang in (("en", questions, "en"), ("hi", questions, "hi"),
+                                    ("new", heldout, "en")):
+                recall, mrr, missed = evaluate(retriever, qs, lang)
                 scores += [f"{recall:.0%}", f"{mrr:.2f}"]
-                misses.append((name, lang, missed))
+                misses.append((name, group, missed))
             rows.append((name, *scores))
 
-    print(f"\n{len(questions)} questions, k={K}\n")
-    print(f"| Retrieval | EN recall@{K} | EN MRR | HI recall@{K} | HI MRR |")
-    print("|---|---|---|---|---|")
+    print(f"\n{len(questions)} questions, {len(heldout)} new questions, k={K}\n")
+    print(f"| Retrieval | EN recall@{K} | EN MRR | HI recall@{K} | HI MRR | New recall@{K} | New MRR |")
+    print("|---|---|---|---|---|---|---|")
     for row in rows:
         print("| " + " | ".join(row) + " |")
 
     print("\nMissed questions:")
-    for name, lang, missed in misses:
-        print(f"- {name} [{lang}]: " + ("; ".join(missed) or "none"))
+    for name, group, missed in misses:
+        print(f"- {name} [{group}]: " + ("; ".join(missed) or "none"))
 
 
 if __name__ == "__main__":

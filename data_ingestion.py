@@ -4,11 +4,13 @@ Loads agricultural PDFs, chunks text, generates embeddings, and stores in Chroma
 """
 
 import os
+import re
 import shutil
 from pathlib import Path
 
 from langchain_chroma import Chroma
 from langchain_community.document_loaders import PyPDFDirectoryLoader
+from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 import config
@@ -58,16 +60,47 @@ def clean_pages(pages: list) -> list:
     return kept
 
 
+# Start of a numbered entry, such as "5 Top borer Scirpophaga" in the pest table
+ENTRY_START = re.compile(r"^(?=\d{1,2}\.?\s+[A-Z][a-z]+)", re.MULTILINE)
+MIN_ENTRY_LENGTH = 100
+
+
+def split_entries(text: str) -> list:
+    """Split a page at its numbered entries, returning (name, text) pairs.
+
+    Text before the first entry has no name. Very short entries, such as rows of
+    a number table, stay with the text before them.
+    """
+    sections = []
+    for part in ENTRY_START.split(text):
+        if sections and len(part.strip()) < MIN_ENTRY_LENGTH:
+            sections[-1][1] += part
+        elif part.strip():
+            name = " ".join(part.split()[1:5]) if ENTRY_START.match(part) else ""
+            sections.append([name, part])
+    return [tuple(section) for section in sections]
+
+
 def chunk_documents(documents: list, chunk_size: int = config.CHUNK_SIZE,
                     chunk_overlap: int = config.CHUNK_OVERLAP) -> list:
-    """Split documents into chunks using RecursiveCharacterTextSplitter."""
+    """Split pages into chunks that don't mix numbered entries.
+
+    When an entry needs several chunks, its name is repeated on the later ones.
+    Otherwise the treatment for a pest could end up in a chunk that never names it.
+    """
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,
         separators=["\n\n", "\n", " ", ""]
     )
 
-    chunks = splitter.split_documents(documents)
+    chunks = []
+    for page in documents:
+        for name, text in split_entries(page.page_content):
+            for i, chunk in enumerate(splitter.split_text(text)):
+                if name and i > 0:
+                    chunk = f"{name}: {chunk}"
+                chunks.append(Document(page_content=chunk, metadata=dict(page.metadata)))
     print(f"✅ Created {len(chunks)} text chunks (size={chunk_size}, overlap={chunk_overlap})")
     return chunks
 

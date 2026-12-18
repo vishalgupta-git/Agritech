@@ -15,7 +15,7 @@ flowchart TB
     subgraph ING["Ingestion Pipeline · one-time setup"]
         direction LR
         PDF[Agricultural PDFs<br/>agri_data/*.pdf] --> LOAD[PyPDF Loader<br/>drop duplicate pages]
-        LOAD --> SPLIT[Text Splitter<br/>1000 / 200 overlap]
+        LOAD --> SPLIT[Text Splitter<br/>by table entry, 1000 / 200]
         SPLIT --> EMB[HuggingFace Embeddings<br/>multilingual-e5-small]
     end
 
@@ -25,8 +25,8 @@ flowchart TB
         direction LR
         Q([Farmer's Question]) --> API[FastAPI<br/>/process-ai]
         API -->|semantic search| CHROMA
-        CHROMA -->|top 20 chunks| RERANK[Cross-encoder<br/>re-ranking]
-        RERANK -->|pages of the top 4 chunks| CHAIN[LangChain LCEL<br/>context + prompt]
+        CHROMA -->|top 40 chunks| RERANK[Cross-encoder<br/>re-ranking]
+        RERANK -->|top 4 pages| CHAIN[LangChain LCEL<br/>context + prompt]
         CHAIN --> LLM[Ollama · qwen3:8b<br/>local LLM]
         LLM --> RESP([Answer + Source Chunks])
     end
@@ -49,7 +49,7 @@ flowchart TB
 | `retrieval.py` | Embedding model, index checks, vector search and re-ranking |
 | `api.py` | FastAPI service: one retrieval per question, grounded prompt, sources in the response |
 | `config.py` | Settings, read from environment variables or `.env` |
-| `eval/` | Retrieval evaluation (20 questions in English and Hindi) and a manual answer check |
+| `eval/` | Retrieval evaluation (40 questions, 20 of them also in Hindi) and an answer check |
 
 ## Setup
 
@@ -106,22 +106,27 @@ Other endpoints: `GET /health` (503 if Ollama is down or the model is missing),
 
 ## Retrieval results
 
-`eval/questions.json` has 20 questions, each in English and Hindi, mapped to the
-PDF pages that answer them. recall@4 is the share of questions where at least one
-of those pages is in the top 4 chunks; MRR also rewards ranking it higher.
+Each test question is mapped to the PDF pages that answer it. recall@4 is the share
+of questions where at least one of those pages is in the top 4; MRR also rewards
+ranking it higher. EN and HI are the same 20 questions in English and Hindi, and
+were used to choose the setup. New is 20 other English questions, mostly about
+pests and diseases, that were not.
 
-| Retrieval | EN recall@4 | EN MRR | HI recall@4 | HI MRR |
-|---|---|---|---|---|
-| all-MiniLM-L6-v2 (original) | 90% | 0.75 | 0% | 0.00 |
-| all-MiniLM-L6-v2 + re-ranking | 90% | 0.82 | 5% | 0.03 |
-| multilingual MiniLM-L12 | 55% | 0.47 | 40% | 0.23 |
-| multilingual MiniLM-L12 + re-ranking | 80% | 0.69 | 50% | 0.47 |
-| multilingual-e5-small | 85% | 0.77 | 50% | 0.36 |
-| **multilingual-e5-small + re-ranking (default)** | **90%** | **0.80** | **65%** | **0.58** |
+| Retrieval | EN recall@4 | EN MRR | HI recall@4 | HI MRR | New recall@4 | New MRR |
+|---|---|---|---|---|---|---|
+| all-MiniLM-L6-v2 (English-only) | 95% | 0.77 | 0% | 0.00 | 95% | 0.77 |
+| all-MiniLM-L6-v2 + re-ranking | 100% | 0.89 | 0% | 0.00 | 90% | 0.78 |
+| multilingual MiniLM-L12 | 70% | 0.59 | 40% | 0.24 | 65% | 0.44 |
+| multilingual MiniLM-L12 + re-ranking | 90% | 0.78 | 60% | 0.55 | 85% | 0.73 |
+| multilingual-e5-small | 95% | 0.88 | 60% | 0.36 | 90% | 0.75 |
+| **multilingual-e5-small + re-ranking (default)** | **95%** | **0.88** | **75%** | **0.64** | **90%** | **0.79** |
 
 Reproduce with `python eval/evaluate.py`. With 20 questions, one question is worth
-5 points, so small differences are not meaningful. The default was chosen on these
-same questions.
+5 points, so small differences are not meaningful.
+
+Chunks are split at numbered table entries, and an entry's name is repeated on its
+later chunks. With fixed-size chunks, the treatment for top borer sat in a chunk
+that never named the pest, and search missed it.
 
 ## Answer accuracy
 
@@ -132,17 +137,20 @@ Ten answers per model, checked by hand against the guides:
 | `qwen3:8b` (default) | 7 | 1 | 2 |
 | `phi3.5` | 4 | 3 | 3 |
 
-Both models got two questions wrong because the right page was not retrieved;
-instead of saying so, they answered from another page. Every answer and verdict is
+This was measured before the table-entry split above. Both models got two questions
+wrong because the right page was not retrieved; instead of saying so, they answered
+from another page. One of them, top borer control, is now found and answered
+correctly; setts per hectare in Uttar Pradesh is still missed. Every answer and verdict is
 in [eval/answer_check.md](eval/answer_check.md). `phi3.5` is a smaller
 download (2.2 GB); to use it, pull it and set `OLLAMA_MODEL="phi3.5"`.
 
 ## Limitations
 
-- **Do not rely on the answers alone.** When search misses the right page, the
-  model can confidently give doses meant for another pest. Treat this as a way to
-  find the right page, not as farming advice.
-- **No Hindi answers.** Retrieval works for about two thirds of the Hindi test
+- **Do not rely on the answers alone.** The model can still mix up neighbouring
+  table entries. For scale insects, for example, it adds a spray that the guide
+  lists for white flies. Treat this as a way to find the right page, not as
+  farming advice.
+- **No Hindi answers.** Retrieval works for about three quarters of the Hindi test
   questions, but the Hindi answers had mistakes in spot checks with both models,
   so the API declines them. Hindi typed in Latin letters is not detected.
 - **Page numbers can be one too low for the ICAR-SBI book.** Its pages store the
