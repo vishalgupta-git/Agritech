@@ -130,17 +130,18 @@ that never named the pest, and search missed it.
 
 ## Answer accuracy
 
-Ten answers per model, checked by hand against the guides:
+Ten answers per model, checked against the guides:
 
 | Model | Correct | Partly correct | Wrong |
 |---|---|---|---|
-| `qwen3:8b` (default) | 7 | 1 | 2 |
-| `phi3.5` | 4 | 3 | 3 |
+| `qwen3:8b` (default) | 8 | 1 | 1 |
+| `phi3.5` | 4 | 4 | 2 |
 
-This was measured before the table-entry split above. Both models got two questions
-wrong because the right page was not retrieved; instead of saying so, they answered
-from another page. One of them, top borer control, is now found and answered
-correctly; setts per hectare in Uttar Pradesh is still missed. Every answer and verdict is
+These ten questions are no longer unseen: the table-entry split above was made after
+both models got one of them, top borer control, wrong. Before it, `qwen3:8b` had 7
+correct and `phi3.5` had 4. Both still get setts per hectare in Uttar Pradesh wrong:
+the right page is not retrieved, and instead of saying so, they answer from another
+page. Every answer and verdict is
 in [eval/answer_check.md](eval/answer_check.md). `phi3.5` is a smaller
 download (2.2 GB); to use it, pull it and set `OLLAMA_MODEL="phi3.5"`.
 
