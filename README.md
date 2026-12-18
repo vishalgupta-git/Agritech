@@ -1,152 +1,21 @@
-# Agritech RAG System - Complete Solution
+# Agritech: question answering over sugarcane farming guides
 
-A complete local Retrieval-Augmented Generation (RAG) system for agricultural guidance, built with LangChain, ChromaDB, and Ollama.
+A local RAG (retrieval-augmented generation) service that answers sugarcane
+farming questions from Indian government and research-institute PDFs, and returns
+the source passages with every answer. Everything runs on your own machine: no
+API keys and no per-query cost.
 
-> Fully self-hosted, source-grounded, **zero API cost** — built to give farmers accurate answers from real agricultural documents instead of generic LLM output.
+**Stack:** Python, LangChain, ChromaDB, sentence-transformers, Ollama, FastAPI
 
-**Tech:** Python · LangChain (LCEL) · ChromaDB · Ollama (phi3.5) · FastAPI · HuggingFace embeddings · pypdf
-
-## 🎯 What This Project Does
-
-Enables farmers in Uttar Pradesh to ask questions about sugarcane cultivation and receive expert guidance powered by:
-- Local PDF documents about farming practices
-- Vector embeddings for semantic search
-- Local LLM (Ollama phi3.5) for answer generation
-- **Zero API costs** - Everything runs locally
-
-## 📦 Project Structure
-
-```
-Agritech/
-├── 📄 Core Scripts
-│   ├── config.py               # Shared configuration (env-overridable)
-│   ├── data_ingestion.py       # Load PDFs → Create embeddings → Store in ChromaDB
-│   ├── gpu_api.py              # FastAPI microservice for querying
-│   ├── test_api.py             # Comprehensive testing suite
-│   └── client.py               # Client library for integration
-│
-├── 📚 Documentation
-│   ├── QUICKSTART.md           # Complete setup & run guide
-│   ├── documents/SETUP.md      # Data ingestion details
-│   ├── documents/API_GUIDE.md  # API endpoints & examples
-│   ├── documents/plan.md       # Project planning
-│   └── documents/flow.md       # Data flow architecture
-│
-├── 📁 Data & Configuration
-│   ├── agri_data/              # Your PDF files go here
-│   ├── chroma_db/              # Vector database (auto-created)
-│   ├── requirements.txt        # Python dependencies
-│   ├── .env.example            # Environment variable template
-│   ├── .gitignore             # Git configuration
-│   └── venv/                  # Virtual environment (create your own)
-```
-
-## 🚀 Quick Start (5 minutes)
-
-### 1. Install Dependencies
-```bash
-python -m venv venv
-source venv/bin/activate      # Windows: venv\Scripts\activate
-pip install -r requirements.txt
-```
-
-### 2. Configure environment variables
-```bash
-cp .env.example .env
-# Open .env and fill in your own values (e.g. your HuggingFace token)
-```
-
-### 3. Add PDFs
-```bash
-mkdir -p agri_data
-# Copy your agricultural PDF files into agri_data/
-```
-
-### 4. Create Vector Database
-```bash
-python data_ingestion.py
-```
-
-### 5. Start Services (in separate terminals)
-
-**Terminal 1 - Ollama:**
-```bash
-ollama serve
-```
-
-**Terminal 2 - API Server:**
-```bash
-source venv/bin/activate
-uvicorn gpu_api:app --host 0.0.0.0 --port 8001
-```
-
-**Terminal 3 - Test:**
-```bash
-source venv/bin/activate
-python test_api.py
-```
-
-## 🔌 API Endpoints
-
-### Health Check
-```bash
-GET /health
-```
-
-### Get System Info
-```bash
-GET /info
-```
-
-### Ask a Question (Main Endpoint)
-```bash
-POST /process-ai
-{"prompt": "How often should I irrigate sugarcane?"}
-```
-
-### Interactive Documentation
-```
-http://localhost:8001/docs
-```
-
-## 📝 Example Usage
-
-### Direct API Call
-```bash
-curl -X POST "http://localhost:8001/process-ai" \
-  -H "Content-Type: application/json" \
-  -d '{"prompt": "What fertilizer prevents sugarcane yellowing?"}'
-```
-
-### Python Client
-```python
-from client import AgritechRAGClient
-
-client = AgritechRAGClient()
-response = client.query("What is the best planting season?")
-print(response.answer)
-```
-
-### WhatsApp Bot Integration
-```python
-from client import AgritechRAGClient
-
-client = AgritechRAGClient()
-
-def handle_message(farmer_message):
-    response = client.query(farmer_message)
-    return f"🌾 {response.answer}"
-```
-
-## 🏗️ System Architecture
+## Architecture
 
 ```mermaid
 flowchart TB
     subgraph ING["Ingestion Pipeline · one-time setup"]
         direction LR
-        PDF[Agricultural PDFs<br/>agri_data/*.pdf] --> LOAD[PyPDF Loader]
+        PDF[Agricultural PDFs<br/>agri_data/*.pdf] --> LOAD[PyPDF Loader<br/>drop duplicate pages]
         LOAD --> SPLIT[Text Splitter<br/>1000 / 200 overlap]
-        SPLIT --> EMB[HuggingFace Embeddings<br/>all-MiniLM-L6-v2]
+        SPLIT --> EMB[HuggingFace Embeddings<br/>multilingual-e5-small]
     end
 
     EMB -->|store vectors| CHROMA[(ChromaDB<br/>Vector Store)]
@@ -155,8 +24,9 @@ flowchart TB
         direction LR
         Q([Farmer's Question]) --> API[FastAPI<br/>/process-ai]
         API -->|semantic search| CHROMA
-        CHROMA -->|top-k chunks| CHAIN[LangChain LCEL<br/>context + prompt]
-        CHAIN --> LLM[Ollama · phi3.5<br/>local LLM]
+        CHROMA -->|top 20 chunks| RERANK[Cross-encoder<br/>re-ranking]
+        RERANK -->|pages of the top 4 chunks| CHAIN[LangChain LCEL<br/>context + prompt]
+        CHAIN --> LLM[Ollama · qwen3:8b<br/>local LLM]
         LLM --> RESP([Answer + Source Chunks])
     end
 
@@ -166,256 +36,141 @@ flowchart TB
     classDef ai fill:#5a4fcf,color:#ffffff,stroke:#3d34a3,stroke-width:2px;
     class Q,RESP io;
     class PDF,LOAD,SPLIT,API proc;
-    class EMB,CHAIN,LLM ai;
+    class EMB,RERANK,CHAIN,LLM ai;
     class CHROMA store;
     style ING fill:#f8fbf9,stroke:#b7e4c7,stroke-width:1px;
     style QRY fill:#f5f3ff,stroke:#c9c2f5,stroke-width:1px;
 ```
 
-<details>
-<summary>Text version of the diagram</summary>
+| File | Role |
+|---|---|
+| `data_ingestion.py` | Loads PDFs, drops empty and duplicate pages, chunks, embeds, stores in ChromaDB |
+| `retrieval.py` | Embedding model, index checks, vector search and re-ranking |
+| `api.py` | FastAPI service: one retrieval per question, grounded prompt, sources in the response |
+| `config.py` | Settings, read from environment variables or `.env` |
+| `eval/` | Retrieval evaluation (20 questions in English and Hindi) and a manual answer check |
 
-```
-┌─────────────────────────────────────────────┐
-│         Farmer's Question                   │
-│   "How to treat leaf spots?"                │
-└────────────────┬────────────────────────────┘
-                 │
-                 ▼
-┌─────────────────────────────────────────────┐
-│      FastAPI End Point /process-ai          │
-└────────────────┬────────────────────────────┘
-                 │
-                 ▼
-┌─────────────────────────────────────────────┐
-│    ChromaDB Vector Similarity Search        │
-│  (Retrieve top 4 most relevant chunks)      │
-└────────────────┬────────────────────────────┘
-                 │
-                 ▼
-┌─────────────────────────────────────────────┐
-│   LangChain RAG Chain with PromptTemplate   │
-│  (Construct context + question)             │
-└────────────────┬────────────────────────────┘
-                 │
-                 ▼
-┌─────────────────────────────────────────────┐
-│   Ollama phi3.5 LLM Inference               │
-│  (Generate expert agronomist answer)        │
-└────────────────┬────────────────────────────┘
-                 │
-                 ▼
-┌─────────────────────────────────────────────┐
-│  JSON Response with Answer + Sources        │
-│  {"answer": "...", "sources": [...]}        │
-└─────────────────────────────────────────────┘
-```
+## Setup
 
-</details>
-
-## 🎯 Components Explained
-
-### 1. Data Ingestion (`data_ingestion.py`)
-- Loads PDFs from `./agri_data/`
-- Splits into 1000-char chunks with 200-char overlap
-- Generates embeddings using `all-MiniLM-L6-v2`
-- Stores in ChromaDB at `./chroma_db`
-
-### 2. API Server (`gpu_api.py`)
-- FastAPI microservice on port 8001
-- Loads ChromaDB and initializes retriever
-- Connects to Ollama phi3.5
-- Processes queries using RAG chain
-- Returns JSON with answer + sources
-
-### 3. Test Suite (`test_api.py`)
-- Health checks
-- Configuration verification
-- Query testing
-- Interactive test mode
-
-### 4. Client Library (`client.py`)
-- Easy-to-use Python client
-- Integration examples (WhatsApp, web, batch processing)
-- Error handling with retry logic
-- Ready for production use
-
-## 📊 Tech Stack
-
-| Component | Purpose |
-|-----------|---------|
-| **LangChain** | RAG framework & LCEL chains |
-| **ChromaDB** | Vector database for embeddings |
-| **Ollama** | Local LLM inference |
-| **FastAPI** | REST API server |
-| **HuggingFace** | Embeddings model (all-MiniLM-L6-v2) |
-| **pypdf** | PDF document loading |
-
-## ⚙️ Configuration
-
-All settings live in `config.py` and can be overridden via environment
-variables or a `.env` file (see `.env.example` for the full list):
+Requires Python 3.10+ and [Ollama](https://ollama.com).
 
 ```bash
-CHROMA_DB_PATH="./chroma_db"                 # Vector DB location
-CHROMA_COLLECTION_NAME="sugarcane_guidelines" # ChromaDB collection
-EMBEDDING_MODEL="all-MiniLM-L6-v2"           # Local embeddings
-OLLAMA_BASE_URL="http://127.0.0.1:11434"     # Ollama server URL
-OLLAMA_MODEL="phi3.5"                        # LLM model name
-RETRIEVER_K=4                                # Top-K chunks to retrieve
-ALLOWED_ORIGINS=""                           # Comma-separated CORS origins
+python -m venv venv
+source venv/bin/activate          # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+ollama pull qwen3:8b             # 5.2 GB
+
+python data_ingestion.py          # build the index (first run downloads the models)
+python api.py                     # serve on http://localhost:8001
 ```
 
-> 💡 Multilingual queries (Hindi/Hinglish) retrieve poorly with the default
-> English-only embedding model. To support them, set
-> `EMBEDDING_MODEL="paraphrase-multilingual-MiniLM-L12-v2"` and re-run
-> `python data_ingestion.py` (ingestion and querying must use the same model).
+Stop the API before re-running ingestion. Defaults work as they are; to change a
+setting, copy `.env.example` to `.env`.
 
-## 🧪 Testing
+## Example
 
-### Run Full Test Suite
 ```bash
-python test_api.py
+curl -X POST http://localhost:8001/process-ai \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "How do I correct zinc deficiency in sugarcane?"}'
 ```
 
-### Run Specific Example
+Response from `qwen3:8b` (second of four sources shown, metadata shortened):
+
+```json
+{
+  "answer": "Soil: Zinc Sulphate 25 kg/ha  \nFoliar spray: 5 kg zinc sulphate + 2.5 kg lime in 1000 L of water/ha",
+  "sources": [
+    {
+      "chunk_id": 2,
+      "content": "Glimpses of Sugarcane Cultivation ... Page 62 \n \nZinc \n \nSymptoms: \nI. Green and yellowing of leaf blade ...",
+      "metadata": {
+        "source": "agri_data/636988050947079153_GlimpsesofSugarcaneCultivation_2020.pdf",
+        "page_label": "62"
+      }
+    }
+  ],
+  "success": true
+}
+```
+
+This one matches page 62 of the guide. Not every answer does (see
+[Answer accuracy](#answer-accuracy)), so check the sources before acting on a dose.
+
+Answers are in English only; questions in Hindi (Devanagari) get a 400. Answers are
+limited to 400 tokens and 60 seconds (504 after that).
+
+Other endpoints: `GET /health` (503 if Ollama is down or the model is missing),
+`GET /info`, and interactive docs at `/docs`.
+
+## Retrieval results
+
+`eval/questions.json` has 20 questions, each in English and Hindi, mapped to the
+PDF pages that answer them. recall@4 is the share of questions where at least one
+of those pages is in the top 4 chunks; MRR also rewards ranking it higher.
+
+| Retrieval | EN recall@4 | EN MRR | HI recall@4 | HI MRR |
+|---|---|---|---|---|
+| all-MiniLM-L6-v2 (original) | 90% | 0.75 | 0% | 0.00 |
+| all-MiniLM-L6-v2 + re-ranking | 90% | 0.82 | 5% | 0.03 |
+| multilingual MiniLM-L12 | 55% | 0.47 | 40% | 0.23 |
+| multilingual MiniLM-L12 + re-ranking | 80% | 0.69 | 50% | 0.47 |
+| multilingual-e5-small | 85% | 0.77 | 50% | 0.36 |
+| **multilingual-e5-small + re-ranking (default)** | **90%** | **0.80** | **65%** | **0.58** |
+
+Reproduce with `python eval/evaluate.py`. With 20 questions, one question is worth
+5 points, so small differences are not meaningful. The default was chosen on these
+same questions.
+
+## Answer accuracy
+
+Ten answers per model, checked by hand against the guides:
+
+| Model | Correct | Partly correct | Wrong |
+|---|---|---|---|
+| `qwen3:8b` (default) | 7 | 1 | 2 |
+| `phi3.5` | 4 | 3 | 3 |
+
+Both models got two questions wrong because the right page was not retrieved;
+instead of saying so, they answered from another page. Every answer and verdict is
+in [eval/answer_check.md](eval/answer_check.md). `phi3.5` is a smaller
+download (2.2 GB); to use it, pull it and set `OLLAMA_MODEL="phi3.5"`.
+
+## Limitations
+
+- **Do not rely on the answers alone.** When search misses the right page, the
+  model can confidently give doses meant for another pest. Treat this as a way to
+  find the right page, not as farming advice.
+- **No Hindi answers.** Retrieval works for about two thirds of the Hindi test
+  questions, but the Hindi answers had mistakes in spot checks with both models,
+  so the API declines them. Hindi typed in Latin letters is not detected.
+- **Page numbers can be one too low for the ICAR-SBI book.** Its pages store the
+  text of the whole two-page spread, so the cited page may be the one before.
+- **Scanned PDFs are skipped.** `IISR-tmsme.pdf` has no text layer and needs OCR
+  before it can be searched.
+- **No authentication or rate limiting.** The API listens on all interfaces by
+  default; set `API_HOST="127.0.0.1"` to keep it local.
+
+## Tests
+
 ```bash
-python client.py 1  # Basic usage
-python client.py 2  # Multiple queries
-python client.py 3  # WhatsApp bot
-python client.py 4  # Batch processing
-python client.py 5  # Error handling
+pip install -r requirements-dev.txt
+pytest
 ```
 
-## 📈 Performance
+The tests use a fake retriever and LLM, so they need neither Ollama nor an index.
 
-- **Model Load Time**: ~10-30s (first request)
-- **Query Response**: 5-15s (typical)
-- **CPU Memory**: 2-4GB
-- **GPU Memory**: 0-2GB (if using GPU)
+## Data sources
 
-## 🔐 Privacy & Cost
+The PDFs in `agri_data/` are public documents that belong to their publishers and
+are not covered by this repository's license:
 
-✅ **Completely Private**
-- No data leaves your system
-- Everything runs locally
-- No API keys required
+- *Glimpses of Sugarcane Cultivation* (2020), Directorate of Sugarcane Development, Government of India, Lucknow
+- *ICAR-SBI Technologies for Commercialization* (2025), ICAR Sugarcane Breeding Institute, Coimbatore
+- *Vegetables intercropping with autumn planted sugarcane*, S. N. Singh et al., ICAR Indian Institute of Sugarcane Research, Lucknow (*Indian Farming*, January 2018)
+- *IPM Package of Practices for Management of Sugarcane Leaf hopper/Pyrilla*, CIPM
+- *IISR Tractor Mounted Sugarcane Multipurpose Equipment: A Success Story*, AICRP on Farm Implements and Machinery, ICAR Central Institute of Agricultural Engineering, Bhopal (scanned)
 
-✅ **Zero Costs**
-- All models are open-source
-- No subscription fees
-- No per-query charges
+## License
 
-## 🐛 Troubleshooting
-
-### API Won't Start
-```bash
-# Check Ollama is running
-curl http://127.0.0.1:11434/api/tags
-
-# Check ChromaDB exists
-ls -la chroma_db/
-
-# Check ports are free
-netstat -tuln | grep 8001
-```
-
-### No PDFs Loaded
-```bash
-# Verify agri_data directory
-ls -la agri_data/
-
-# Move PDFs to agri_data
-mv *.pdf agri_data/
-
-# Re-run ingestion
-python data_ingestion.py
-```
-
-### Slow Responses
-- First query: Normal (model loading)
-- Subsequent: Should be faster
-- Add GPU for acceleration
-
-## 📚 Documentation
-
-Comprehensive guides included:
-
-- **[QUICKSTART.md](QUICKSTART.md)** - Complete setup guide
-- **[documents/SETUP.md](documents/SETUP.md)** - Data ingestion details
-- **[documents/API_GUIDE.md](documents/API_GUIDE.md)** - API documentation
-- **[documents/flow.md](documents/flow.md)** - System architecture
-
-## 🎓 Example Queries
-
-Test with these agricultural questions:
-
-- "What is the best season to plant sugarcane in UP?"
-- "How often should I irrigate sugarcane?"
-- "What fertilizer prevents sugarcane yellowing?"
-- "How to manage sugarcane pests?"
-- "What is the ideal soil pH for sugarcane?"
-- "When is the best harvest time?"
-- "Which varieties suit the UP climate?"
-
-## 🚀 Next Steps
-
-1. ✅ Add PDFs to `agri_data/`
-2. ✅ Run data ingestion
-3. ✅ Start Ollama & API
-4. ✅ Test with `test_api.py`
-5. ✅ Integrate with your app using `client.py`
-6. ✅ Deploy to production
-
-## 📞 Integration Examples
-
-### Web Application
-```python
-from fastapi import FastAPI
-from client import AgritechRAGClient
-
-app = FastAPI()
-rag_client = AgritechRAGClient()
-
-@app.post("/ask")
-async def ask_question(question: str):
-    response = rag_client.query(question)
-    return {"answer": response.answer}
-```
-
-### WhatsApp Bot
-```python
-from client import AgritechRAGClient
-
-client = AgritechRAGClient()
-
-def reply_farmer(message):
-    response = client.query(message)
-    return f"🌾 {response.answer}\n\n_Agritech Bot_"
-```
-
-### Telegram Bot
-```python
-from client import AgritechRAGClient
-
-rag = AgritechRAGClient()
-
-async def handle_message(update, context):
-    response = rag.query(update.message.text)
-    await update.message.reply_text(response.answer)
-```
-
-## 📄 License
-
-Released under the [MIT License](LICENSE).
-
-## 👨‍💻 Author
-
-**Vishal Gupta** — AI/ML Engineer
-GitHub: [@vishalgupta-git](https://github.com/vishalgupta-git)
-
----
-
-**Built with ❤️ for farmers**
-
-*Making agricultural wisdom accessible through AI* 🌾
+Code: [MIT](LICENSE). Author: [Vishal Gupta](https://github.com/vishalgupta-git)
