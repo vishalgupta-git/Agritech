@@ -9,17 +9,17 @@ from pathlib import Path
 
 from langchain_chroma import Chroma
 from langchain_community.document_loaders import PyPDFDirectoryLoader
-from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 import config
+from retrieval import load_embeddings
 
 
 def load_documents(data_dir: str = config.DATA_DIR) -> list:
     """Load all PDF documents from the specified directory."""
     if not os.path.exists(data_dir):
         print(f"❌ Error: Directory '{data_dir}' not found.")
-        print(f"Please create the directory and add PDF files to it.")
+        print("Please create the directory and add PDF files to it.")
         return []
 
     loader = PyPDFDirectoryLoader(data_dir)
@@ -29,8 +29,33 @@ def load_documents(data_dir: str = config.DATA_DIR) -> list:
         print(f"⚠️  No PDF files found in '{data_dir}'.")
         return []
 
-    print(f"✅ Loaded {len(documents)} PDF documents from '{data_dir}'")
-    return documents
+    print(f"✅ Loaded {len(documents)} PDF pages from '{data_dir}'")
+    return clean_pages(documents)
+
+
+def clean_pages(pages: list) -> list:
+    """Drop pages without text, and pages that repeat an earlier one.
+
+    Some PDFs store the text of a whole two-page spread on both of its pages, so
+    the same text would otherwise fill several of the top-k results. The text is
+    kept under the first page of the spread. PDFs with no text at all (scans)
+    are reported, as they need OCR.
+    """
+    kept, seen = [], set()
+    for page in pages:
+        text = "".join(page.page_content.split())
+        if text and text not in seen:
+            seen.add(text)
+            # Every chunk carries its whole page, which is what the LLM reads
+            page.metadata["page_text"] = page.page_content
+            kept.append(page)
+
+    with_text = {p.metadata["source"] for p in pages if p.page_content.strip()}
+    for source in sorted({p.metadata["source"] for p in pages} - with_text):
+        print(f"⚠️  Skipped '{source}': no extractable text (scanned PDF, needs OCR)")
+
+    print(f"✅ Kept {len(kept)} pages ({len(pages) - len(kept)} empty or duplicate pages dropped)")
+    return kept
 
 
 def chunk_documents(documents: list, chunk_size: int = config.CHUNK_SIZE,
@@ -50,8 +75,8 @@ def chunk_documents(documents: list, chunk_size: int = config.CHUNK_SIZE,
 def generate_embeddings(model_name: str = config.EMBEDDING_MODEL):
     """Initialize the HuggingFace embedding model."""
     print(f"🔄 Loading embedding model: {model_name}...")
-    embeddings = HuggingFaceEmbeddings(model_name=model_name)
-    print(f"✅ Embedding model loaded successfully")
+    embeddings = load_embeddings(model_name)
+    print("✅ Embedding model loaded successfully")
     return embeddings
 
 
@@ -74,6 +99,7 @@ def store_in_chromadb(chunks: list, embeddings, db_path: str = config.CHROMA_DB_
         documents=chunks,
         embedding=embeddings,
         collection_name=collection_name,
+        collection_metadata={"embedding_model": config.EMBEDDING_MODEL},
         persist_directory=db_path
     )
 
@@ -103,13 +129,13 @@ def main():
     embeddings = generate_embeddings()
 
     # Step 4: Store in ChromaDB
-    vector_store = store_in_chromadb(chunks, embeddings)
+    store_in_chromadb(chunks, embeddings)
 
     print("\n" + "="*60)
     print("✨ DATA INGESTION COMPLETED SUCCESSFULLY")
     print("="*60)
-    print(f"\n📊 Summary:")
-    print(f"   • Documents loaded: {len(documents)}")
+    print("\n📊 Summary:")
+    print(f"   • Pages ingested: {len(documents)}")
     print(f"   • Text chunks created: {len(chunks)}")
     print(f"   • Embeddings generated: {len(chunks)}")
     print(f"   • Vector database: {config.CHROMA_DB_PATH}")

@@ -1,0 +1,22 @@
+[
+  {"en": "What soil pH is suitable for sugarcane?", "hi": "गन्ने के लिए मिट्टी का pH कितना होना चाहिए?", "answers": {"glimpses": [38]}},
+  {"en": "What temperature is best for sugarcane setts to germinate?", "hi": "गन्ने के टुकड़ों के अंकुरण के लिए कौन सा तापमान सबसे अच्छा है?", "answers": {"glimpses": [38]}},
+  {"en": "How many irrigations does sugarcane need in Uttar Pradesh?", "hi": "उत्तर प्रदेश में गन्ने को कितनी सिंचाई चाहिए?", "answers": {"glimpses": [50, 51]}},
+  {"en": "How many three-budded setts per hectare should I plant in Uttar Pradesh?", "hi": "उत्तर प्रदेश में प्रति हेक्टेयर तीन आँख वाले कितने टुकड़े बोने चाहिए?", "answers": {"glimpses": [45]}},
+  {"en": "How do I protect setts from termites at planting?", "hi": "बुवाई के समय गन्ने के टुकड़ों को दीमक से कैसे बचाएं?", "answers": {"glimpses": [44]}},
+  {"en": "How deep and how far apart should the pits be in the ring pit method?", "hi": "रिंग पिट विधि में गड्ढे कितने गहरे और कितनी दूरी पर होने चाहिए?", "answers": {"glimpses": [42]}},
+  {"en": "How much water does alternate furrow irrigation save, and does it reduce yield?", "hi": "एकांतर नाली सिंचाई से कितना पानी बचता है और क्या उपज घटती है?", "answers": {"glimpses": [52]}},
+  {"en": "How much nitrogen does sugarcane need in Uttar Pradesh and when should urea be applied?", "hi": "उत्तर प्रदेश में गन्ने को कितनी नाइट्रोजन चाहिए और यूरिया कब डालें?", "answers": {"glimpses": [57]}},
+  {"en": "How do I correct zinc deficiency in sugarcane?", "hi": "गन्ने में जिंक की कमी कैसे दूर करें?", "answers": {"glimpses": [62]}},
+  {"en": "When should I hoe the field to control weeds?", "hi": "खरपतवार रोकने के लिए गुड़ाई कब करनी चाहिए?", "answers": {"glimpses": [64]}},
+  {"en": "What are the symptoms of red rot and how do I manage it?", "hi": "लाल सड़न रोग के लक्षण क्या हैं और इसका प्रबंधन कैसे करें?", "answers": {"glimpses": [72]}},
+  {"en": "How do I control top borer?", "hi": "चोटी बेधक कीट का नियंत्रण कैसे करें?", "answers": {"glimpses": [77]}},
+  {"en": "How soon after cutting should cane be crushed?", "hi": "कटाई के कितने समय बाद गन्ने की पेराई हो जानी चाहिए?", "answers": {"glimpses": [83]}},
+  {"en": "What should I do after harvest to get a good ratoon crop?", "hi": "अच्छी पेड़ी फसल के लिए कटाई के बाद क्या करना चाहिए?", "answers": {"glimpses": [83, 84]}},
+  {"en": "Which natural enemy can I release against pyrilla, and how many?", "hi": "पाइरिला के खिलाफ कौन सा मित्र कीट छोड़ें और कितनी संख्या में?", "answers": {"pyrilla": [4, 5, 6], "glimpses": [78]}},
+  {"en": "In which months is pyrilla most active?", "hi": "पाइरिला किन महीनों में सबसे ज्यादा सक्रिय रहता है?", "answers": {"pyrilla": [3]}},
+  {"en": "Which vegetable gives the best profit when intercropped with autumn sugarcane?", "hi": "शरदकालीन गन्ने के साथ कौन सी सब्जी उगाने पर सबसे ज्यादा मुनाफा होता है?", "answers": {"intercropping": [4]}},
+  {"en": "What row spacing is recommended for autumn-planted sugarcane with vegetable intercrops?", "hi": "सब्जियों की अंतरफसल के साथ शरदकालीन गन्ने में कतारों की दूरी कितनी रखें?", "answers": {"intercropping": [2, 3]}},
+  {"en": "How do I apply the nematode (EPN) biopesticide against white grub?", "hi": "सफेद गिडार के खिलाफ सूत्रकृमि (EPN) जैव कीटनाशक कैसे डालें?", "answers": {"icar_sbi": [47, 48]}},
+  {"en": "How much irrigation water does the Soil Moisture Indicator save?", "hi": "मृदा नमी सूचक यंत्र से सिंचाई का कितना पानी बचता है?", "answers": {"icar_sbi": [27]}}
+]

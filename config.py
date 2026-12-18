@@ -14,15 +14,23 @@ load_dotenv()
 CHROMA_DB_PATH = os.getenv("CHROMA_DB_PATH", "./chroma_db")
 COLLECTION_NAME = os.getenv("CHROMA_COLLECTION_NAME", "sugarcane_guidelines")
 
-# Embeddings (must be the same model at ingestion time and query time)
-EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "all-MiniLM-L6-v2")
+# Embeddings (changing the model requires re-running data_ingestion.py)
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "intfloat/multilingual-e5-small")
 
 # Ollama LLM
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "phi3.5")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:8b")
+# Context window: must hold RETRIEVER_K full pages plus the answer
+LLM_NUM_CTX = int(os.getenv("LLM_NUM_CTX", "8192"))
+# Limits per answer: length in tokens, and total generation time in seconds
+LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "400"))
+LLM_TIMEOUT = float(os.getenv("LLM_TIMEOUT", "60"))
 
-# Retrieval
+# Retrieval: fetch RERANK_FETCH_K candidates, re-rank them, keep RETRIEVER_K.
+# Set RERANKER_MODEL to an empty string to disable re-ranking.
 RETRIEVER_K = int(os.getenv("RETRIEVER_K", "4"))
+RERANKER_MODEL = os.getenv("RERANKER_MODEL", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1")
+RERANK_FETCH_K = int(os.getenv("RERANK_FETCH_K", "20"))
 
 # Ingestion
 DATA_DIR = os.getenv("DATA_DIR", "./agri_data")
