@@ -1,9 +1,10 @@
 # Agritech: question answering over sugarcane farming guides
 
 A local RAG (retrieval-augmented generation) service that answers sugarcane
-farming questions from Indian government and research-institute PDFs, and returns
-the source passages with every answer. Everything runs on your own machine: no
-API keys and no per-query cost.
+farming questions, with a focus on Uttar Pradesh, from Indian government and
+research-institute PDFs, and returns the source passages with every answer. The
+guides cover all of India, so answers can also include advice for other states.
+Everything runs on your own machine: no API keys and no per-query cost.
 
 **Stack:** Python, LangChain, ChromaDB, sentence-transformers, Ollama, FastAPI
 
