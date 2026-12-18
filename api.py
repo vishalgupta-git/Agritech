@@ -4,19 +4,22 @@ FastAPI application that processes farmer queries using ChromaDB + Ollama
 """
 
 import logging
+import re
+import time
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List
 
+import httpx
+import ollama
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from langchain_chroma import Chroma
-from langchain_core.output_parsers import StrOutputParser
+from fastapi.responses import JSONResponse
 from langchain_core.prompts import PromptTemplate
-from langchain_huggingface import HuggingFaceEmbeddings
-from langchain_ollama import OllamaLLM
+from langchain_ollama import ChatOllama
 from pydantic import BaseModel, Field
 
 import config
+from retrieval import Retriever, open_vector_store
 
 logger = logging.getLogger("agritech")
 
@@ -53,78 +56,103 @@ class QueryResponse(BaseModel):
 # GLOBAL COMPONENTS (initialized at startup)
 # ============================================================================
 
-embeddings = None
-vector_store = None
 retriever = None
-llm = None
 answer_chain = None
 
 
 PROMPT_TEMPLATE = PromptTemplate(
     input_variables=["context", "question"],
-    template="""You are an expert agronomist specializing in sugarcane cultivation in Uttar Pradesh.
+    template="""Answer a sugarcane farmer's question using the passages below, which come from farming guides.
 
-Your task is to answer the farmer's question based ONLY on the provided context below.
+RULES:
+- Every fact, number, dose and date must be stated in the passages. Add nothing from your own knowledge.
+- Keep numbers and units exactly as written.
+- A passage may cover several diseases, pests, nutrients or states. Use only the lines about the one the farmer asks about, and ignore the rest.
+- If the passages don't answer the question, reply only: "I don't have information about this in my knowledge base."
+- Answer in English, in short simple sentences or a short list. No introduction, and no extra advice.
 
-IMPORTANT INSTRUCTIONS:
-- Answer ONLY using information from the provided context
-- If the context doesn't contain the answer, say "I don't have information about this in my knowledge base"
-- Format your response for WhatsApp: use short paragraphs, clear language, no jargon
-- Be concise and practical
-- Include actionable advice when possible
-
-CONTEXT:
+PASSAGES:
 {context}
 
-FARMER'S QUESTION:
-{question}
+QUESTION: {question}
 
 ANSWER:""",
 )
 
+DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+ENGLISH_ONLY = (
+    "Answers are only available in English for now. Please ask in English. / "
+    "अभी उत्तर केवल अंग्रेज़ी में उपलब्ध हैं। कृपया अंग्रेज़ी में पूछें।"
+)
+
 
 def format_docs(docs) -> str:
-    return "\n\n".join(doc.page_content for doc in docs)
+    """Give the LLM the full page behind each chunk, each page once.
+
+    A chunk can start in the middle of a table, after the name of the disease it
+    describes, and the LLM would then attribute it to a neighbouring entry.
+    """
+    pages = dict.fromkeys(doc.metadata["page_text"] for doc in docs)
+    return "\n\n".join(f"[Passage {i}]\n{text}" for i, text in enumerate(pages, 1))
+
+
+def generate_answer(question: str, docs: list) -> str:
+    """Run the LLM, stopping at LLM_TIMEOUT seconds or LLM_MAX_TOKENS tokens."""
+    # The HTTP client's timeout only covers gaps between tokens, so the total
+    # time is checked here. Leaving the loop also makes Ollama stop generating.
+    deadline = time.monotonic() + config.LLM_TIMEOUT
+    parts, done_reason = [], None
+    for chunk in answer_chain.stream({"context": format_docs(docs), "question": question}):
+        parts.append(chunk.content)
+        done_reason = chunk.response_metadata.get("done_reason", done_reason)
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"No complete answer after {config.LLM_TIMEOUT:g}s")
+
+    answer = "".join(parts).strip()
+    if done_reason == "length":
+        # Drop the unfinished last sentence: half a dose is worse than none.
+        complete = re.match(r".*(?:[.!?](?=\s)|\n)", answer, re.DOTALL)
+        answer = (complete.group().strip() if complete else "") + "\n\n(Answer cut short.)"
+    return answer.strip()
+
+
+def ollama_ready() -> bool:
+    """Check that Ollama responds and has the configured model."""
+    try:
+        models = ollama.Client(host=config.OLLAMA_BASE_URL, timeout=3).list().models
+    except Exception as e:
+        logger.warning("Ollama check failed: %s", e)
+        return False
+    wanted = config.OLLAMA_MODEL if ":" in config.OLLAMA_MODEL else f"{config.OLLAMA_MODEL}:latest"
+    return wanted in {m.model for m in models}
 
 
 def initialize_components():
     """Initialize all RAG components on startup."""
-    global embeddings, vector_store, retriever, llm, answer_chain
+    global retriever, answer_chain
 
     logger.info("Initializing RAG components...")
 
-    logger.info("Loading embedding model: %s", config.EMBEDDING_MODEL)
-    embeddings = HuggingFaceEmbeddings(model_name=config.EMBEDDING_MODEL)
+    logger.info("Opening ChromaDB at %s (embeddings: %s)", config.CHROMA_DB_PATH, config.EMBEDDING_MODEL)
+    vector_store = open_vector_store()
 
-    logger.info("Connecting to ChromaDB at %s", config.CHROMA_DB_PATH)
-    vector_store = Chroma(
-        collection_name=config.COLLECTION_NAME,
-        embedding_function=embeddings,
-        persist_directory=config.CHROMA_DB_PATH,
-    )
-
-    # Fail loudly if the collection is empty — otherwise every query would
-    # get an unhelpful "I don't have information" answer.
-    chunk_count = vector_store._collection.count()
-    if chunk_count == 0:
-        raise RuntimeError(
-            f"ChromaDB collection '{config.COLLECTION_NAME}' at "
-            f"{config.CHROMA_DB_PATH} is empty. Run data_ingestion.py first."
-        )
-    logger.info("Collection '%s' loaded (%d chunks)", config.COLLECTION_NAME, chunk_count)
-
-    logger.info("Setting up retriever (k=%d)", config.RETRIEVER_K)
-    retriever = vector_store.as_retriever(search_kwargs={"k": config.RETRIEVER_K})
+    logger.info("Setting up retriever (k=%d, reranker: %s)", config.RETRIEVER_K, config.RERANKER_MODEL or "off")
+    retriever = Retriever(vector_store)
 
     logger.info("Connecting to Ollama at %s (model: %s)", config.OLLAMA_BASE_URL, config.OLLAMA_MODEL)
-    llm = OllamaLLM(
+    llm = ChatOllama(
         base_url=config.OLLAMA_BASE_URL,
         model=config.OLLAMA_MODEL,
+        temperature=0,  # stick to the retrieved text
+        reasoning=False,  # hidden reasoning would use up the token limit
+        num_ctx=config.LLM_NUM_CTX,
+        num_predict=config.LLM_MAX_TOKENS,
+        client_kwargs={"timeout": config.LLM_TIMEOUT},
     )
 
     # The chain takes pre-retrieved context so retrieval happens exactly once
     # per query and the reported sources match what the LLM actually saw.
-    answer_chain = PROMPT_TEMPLATE | llm | StrOutputParser()
+    answer_chain = PROMPT_TEMPLATE | llm
 
     logger.info("All components initialized successfully")
 
@@ -158,17 +186,21 @@ if config.ALLOWED_ORIGINS:
 # ============================================================================
 
 @app.get("/health")
-async def health_check():
-    """Health check endpoint."""
-    return {
-        "status": "healthy",
-        "service": "Agritech RAG Microservice",
-        "components": {
-            "chromadb": vector_store is not None,
-            "ollama": llm is not None,
-            "chain": answer_chain is not None,
-        },
+def health_check():
+    """Report 200 if questions can be answered, 503 if not."""
+    components = {
+        "retriever": retriever is not None,
+        "ollama": ollama_ready(),
     }
+    healthy = all(components.values())
+    return JSONResponse(
+        status_code=200 if healthy else 503,
+        content={
+            "status": "healthy" if healthy else "unavailable",
+            "service": "Agritech RAG Microservice",
+            "components": components,
+        },
+    )
 
 
 # ============================================================================
@@ -193,15 +225,15 @@ def process_query(request: QueryRequest) -> QueryResponse:
     prompt = request.prompt.strip()
     if not prompt:
         raise HTTPException(status_code=400, detail="Prompt cannot be empty")
+    if DEVANAGARI.search(prompt):
+        raise HTTPException(status_code=400, detail=ENGLISH_ONLY)
 
     try:
         logger.info("Processing query: %s", prompt)
 
         # Retrieve once; the same chunks feed the prompt and the response.
         source_documents = retriever.invoke(prompt)
-        answer = answer_chain.invoke(
-            {"context": format_docs(source_documents), "question": prompt}
-        )
+        answer = generate_answer(prompt, source_documents)
 
         sources = [
             SourceChunk(
@@ -211,7 +243,7 @@ def process_query(request: QueryRequest) -> QueryResponse:
                     if len(doc.page_content) > 200
                     else doc.page_content
                 ),
-                metadata=doc.metadata or {},
+                metadata={k: v for k, v in doc.metadata.items() if k != "page_text"},
             )
             for i, doc in enumerate(source_documents, 1)
         ]
@@ -219,12 +251,16 @@ def process_query(request: QueryRequest) -> QueryResponse:
         logger.info("Answer generated (%d source chunks)", len(sources))
         return QueryResponse(answer=answer, sources=sources, success=True)
 
-    except Exception as e:
+    except (TimeoutError, httpx.TimeoutException):
+        logger.exception("LLM timed out")
+        raise HTTPException(status_code=504, detail="The answer took too long. Please try again.")
+    except (ConnectionError, httpx.ConnectError):
+        logger.exception("Cannot reach Ollama")
+        raise HTTPException(status_code=503, detail="The language model is not available right now")
+    except Exception:
+        # Details stay in the server log; the client gets a generic message.
         logger.exception("Error processing query")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Error processing query: {str(e)}",
-        )
+        raise HTTPException(status_code=500, detail="Could not process the query")
 
 
 # ============================================================================
@@ -241,6 +277,7 @@ async def get_info():
             "chroma_db_path": config.CHROMA_DB_PATH,
             "collection_name": config.COLLECTION_NAME,
             "embedding_model": config.EMBEDDING_MODEL,
+            "reranker_model": config.RERANKER_MODEL or None,
             "ollama_base_url": config.OLLAMA_BASE_URL,
             "ollama_model": config.OLLAMA_MODEL,
             "retriever_k": config.RETRIEVER_K,
